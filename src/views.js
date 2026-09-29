@@ -319,7 +319,9 @@ export function homePage({ user, stats, wall, lang }) {
       ? html`<div class="tgrid">${wall.slice(0, 6).map((x) => treatyCard(x, lang))}</div>`
       : html`<div class="empty">${T('home.wall.empty')}</div>`
   }
-</section>`;
+</section>
+
+<p class="home-contact">${T('home.contact')} ${raw(`<a href="mailto:vanfer@vanfer.tech">vanfer@vanfer.tech</a>`)}</p>`;
 }
 
 /* ------------------------------ 登录 / 注册 ------------------------------ */

@@ -87,6 +87,7 @@ const UI = {
     'home.wall.title': '近期公示',
     'home.wall.more': '进入公示墙 →',
     'home.wall.empty': '公示墙上还空着。第一份条约的位置，给你留着。',
+    'home.contact': '如有任何提议、Bug，欢迎发送邮件给',
     'home.cert.you': '@你',
     'home.cert.other': '@对方',
 
@@ -594,6 +595,7 @@ const UI = {
     'home.wall.title': '近期公示',
     'home.wall.more': '進入公示牆 →',
     'home.wall.empty': '公示牆上還空著。第一份條約的位置，留給你。',
+    'home.contact': '如有任何提議、Bug，歡迎寄信給',
     'home.cert.you': '@你',
     'home.cert.other': '@對方',
 
@@ -1099,6 +1101,7 @@ const UI = {
     'home.wall.title': 'Recently made public',
     'home.wall.more': 'Go to the public roll →',
     'home.wall.empty': 'The public roll is still empty. The first slot is yours.',
+    'home.contact': 'Questions, ideas or bug reports? Email',
     'home.cert.you': '@You',
     'home.cert.other': '@Them',
 
