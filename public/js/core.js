@@ -61,6 +61,42 @@ if (window.matchMedia) {
   else if (mq.addListener) mq.addListener(onChange);
 }
 
+/* ---------------------------- 下拉菜单 ---------------------------- */
+
+function closeMenus(except) {
+  document.querySelectorAll('[data-menu]').forEach((m) => {
+    if (m === except) return;
+    const panel = m.querySelector('.menu-panel');
+    const btn = m.querySelector('[data-menu-btn]');
+    if (panel) panel.setAttribute('hidden', '');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-menu-btn]');
+  if (btn) {
+    const menu = btn.closest('[data-menu]');
+    const panel = menu && menu.querySelector('.menu-panel');
+    if (!panel) return;
+    const willOpen = panel.hasAttribute('hidden');
+    closeMenus(menu);
+    if (willOpen) {
+      panel.removeAttribute('hidden');
+      btn.setAttribute('aria-expanded', 'true');
+    } else {
+      panel.setAttribute('hidden', '');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+    return;
+  }
+  if (!e.target.closest('.menu-panel')) closeMenus(null);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMenus(null);
+});
+
 /* ---------------------------- 请求封装 ---------------------------- */
 
 let currentLang = LANG;
@@ -201,7 +237,7 @@ document.addEventListener('click', async (e) => {
     } else if (action === 'join') {
       const r = await api(`/api/treaties/${code}/join`, { method: 'POST', body: {} });
       if (r.status === 'pending') {
-        toast(tr('js.toast.joinPending'));
+        toast(tr('js.toast.joinRequested'));
         setTimeout(() => location.reload(), 1000);
       } else {
         location.href = `/t/${code}/sign`;
@@ -210,13 +246,25 @@ document.addEventListener('click', async (e) => {
       await api(`/api/treaties/${code}/seal`, { method: 'POST', body: {} });
       toast(tr('js.toast.sealed'), 'ok');
       setTimeout(() => location.reload(), 900);
-    } else if (action === 'approve' || action === 'reject') {
-      await api(`/api/treaties/${code}/approve`, {
+    } else if (action === 'vote') {
+      const approve = el.dataset.approve === '1';
+      let reason = '';
+      if (!approve) {
+        const r = await modal({
+          title: tr('js.ask.reject.title'),
+          desc: tr('js.ask.reject.desc'),
+          fields: [{ key: 'reason', label: tr('js.ask.reject.reason') }],
+          submit: tr('js.ask.reject.submit'),
+        });
+        if (!r) return;
+        reason = r.reason;
+      }
+      await api(`/api/treaties/${code}/vote`, {
         method: 'POST',
-        body: { user_id: Number(el.dataset.uid), reject: action === 'reject' },
+        body: { user_id: Number(el.dataset.uid), approve, reason },
       });
-      toast(tr(action === 'approve' ? 'js.toast.approved' : 'js.toast.rejected'), 'ok');
-      setTimeout(() => location.reload(), 800);
+      toast(tr(approve ? 'js.toast.voted' : 'js.toast.joinRejected'), 'ok');
+      setTimeout(() => location.reload(), 900);
     } else if (action === 'exit') {
       const r = await modal({
         title: tr('js.ask.exit.title'),
@@ -288,5 +336,26 @@ document.addEventListener('click', async (e) => {
     toast(err.message || tr('js.err.action'), 'error');
   }
 });
+
+/* ---------------------------- 条约设置 ---------------------------- */
+
+const saveSettingsBtn = document.getElementById('save-settings');
+if (saveSettingsBtn) {
+  saveSettingsBtn.addEventListener('click', async () => {
+    const settings = {};
+    document.querySelectorAll('.set-toggle').forEach((cb) => {
+      settings[cb.dataset.key] = cb.checked;
+    });
+    saveSettingsBtn.disabled = true;
+    try {
+      await api(`/api/treaties/${saveSettingsBtn.dataset.code}/settings`, { method: 'POST', body: { settings } });
+      toast(tr('js.toast.settingsSaved'), 'ok');
+      setTimeout(() => location.reload(), 700);
+    } catch (e) {
+      toast(e.message || tr('js.err.action'), 'error');
+      saveSettingsBtn.disabled = false;
+    }
+  });
+}
 
 window.__bnpt = { api, toast, copy, modal, me, tr, toggleTheme, currentTheme };

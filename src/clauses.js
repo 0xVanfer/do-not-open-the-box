@@ -2,9 +2,11 @@
 // 全部文本均为娱乐性质，不构成任何法律文件。
 
 export const CORE_IDS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'];
+// 多人条约额外多一条「多边效力」
+export const CORE_IDS_MULTI = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'];
 export const OPTIONAL_IDS = [
   'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7', 'o8',
-  'o9', 'o10', 'o11', 'o12', 'o13', 'o14', 'o15', 'o16',
+  'o9', 'o10', 'o11', 'o12', 'o13', 'o14', 'o15', 'o16', 'o17',
 ];
 export const PENALTY_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'p12', 'p13'];
 
@@ -17,6 +19,7 @@ const CORE_META = {
   c6: { no: { 'zh-CN': '第六条', 'zh-TW': '第六條', en: 'Article 6' } },
   c7: { no: { 'zh-CN': '第七条', 'zh-TW': '第七條', en: 'Article 7' } },
   c8: { no: { 'zh-CN': '第八条', 'zh-TW': '第八條', en: 'Article 8' } },
+  c9: { no: { 'zh-CN': '第九条', 'zh-TW': '第九條', en: 'Article 9' } },
 };
 
 const C = {
@@ -70,6 +73,12 @@ const C = {
         id: 'c8',
         title: '存续与终止',
         text: '本条约自全体缔约方签署完毕之日起生效，直至约定期限届满或依约定终止。条约之终止，不构成对外扩散义务之免除。',
+      },
+      {
+        id: 'c9',
+        title: '多边效力',
+        text: '本条约项下各缔约方之间的义务彼此独立。某两个缔约方之间的谅解、例外或违约，不影响其余各方原本享有的保护，也不构成对扩散他人之盒的许可。',
+        text2: '任一方不得以「别人也说过」为由，主张自己的扩散行为已被默示同意。同意须明示。',
       },
     ],
     optional: [
@@ -152,6 +161,11 @@ const C = {
         id: 'o16',
         title: '共同社交圈条款',
         text: '允许在缔约各方共同参与的社交圈子里，以「朋友」「一起玩的」之类似是而非的说法指代彼此，不涉及姓名、单位、住址等具体信息。',
+      },
+      {
+        id: 'o17',
+        title: '「沉默不等于同意」条款',
+        text: '多方共同在场时，任一方不得以「他当时也没反对」为由，推定他人的盒已被默示授权披露。同意须明示，沉默只是沉默。',
       },
     ],
     penalties: [
@@ -250,6 +264,12 @@ const C = {
         title: '存續與終止',
         text: '本條約自全體締約方簽署完畢之日起生效，直至約定期限屆滿或依約定終止。條約之終止，不構成對外擴散義務之免除。',
       },
+      {
+        id: 'c9',
+        title: '多邊效力',
+        text: '本條約項下各締約方之間的義務彼此獨立。某兩個締約方之間的諒解、例外或違約，不影響其餘各方原本享有的保護，也不構成對擴散他人之盒的許可。',
+        text2: '任一方不得以「別人也說過」為由，主張自己的擴散行為已被默示同意。同意須明示。',
+      },
     ],
     optional: [
       {
@@ -331,6 +351,11 @@ const C = {
         id: 'o16',
         title: '共同社交圈條款',
         text: '允許在締約各方共同參與的社交圈子裡，以「朋友」「一起玩的」之類似是而非的說法指代彼此，不涉及姓名、單位、住址等具體資訊。',
+      },
+      {
+        id: 'o17',
+        title: '「沉默不等於同意」條款',
+        text: '多方共同在場時，任一方不得以「他當時也沒反對」為由，推定他人的盒已被默示授權揭露。同意須明示，沉默只是沉默。',
       },
     ],
     penalties: [
@@ -431,6 +456,13 @@ const C = {
         title: 'Term and ending',
         text: 'This treaty takes effect when every party has signed, and lasts until the agreed term expires or it is ended as agreed. Ending the treaty does not end the duty not to tell third parties.',
       },
+      {
+        id: 'c9',
+        title: 'Effect between multiple parties',
+        text: 'The obligations under this treaty are independent between parties. An understanding, an exception or a breach between any two parties does not reduce the protection the others enjoy, and does not license passing on anyone else\u2019s Box.',
+        text2:
+          'No party may argue that a leak was implicitly permitted because \u201csomeone else said it too\u201d. Consent has to be explicit.',
+      },
     ],
     optional: [
       {
@@ -512,6 +544,11 @@ const C = {
         id: 'o16',
         title: 'Shared social circle',
         text: 'Inside a social circle that all parties belong to, they may refer to each other in vague terms — “a friend”, “someone I hang out with” — as long as no names, employers, addresses or other specifics are given.',
+      },
+      {
+        id: 'o17',
+        title: 'Silence is not consent',
+        text: 'When several parties are present, none of them may treat someone else’s silence as permission to disclose their Box. Consent must be explicit; silence is only silence.',
       },
     ],
     penalties: [
@@ -649,12 +686,74 @@ export function numWord(locale, n) {
   return c.num[n - 1] || String(n);
 }
 
+/** 序号词表，供前端动态重编号使用 */
+export function numWords(locale) {
+  return getContent(locale).num.slice(0, 99);
+}
+
 export function addLabel(locale) {
   return getContent(locale).addLabel;
 }
 
 export function penLabel(locale) {
   return getContent(locale).penLabel;
+}
+
+/* ------------------------- 双人 / 多人 适用范围 -------------------------
+   未出现在下表里的条款，两类条约都适用。 */
+
+const CORE_SCOPE = {
+  c9: 'multi',
+};
+
+const OPTIONAL_SCOPE = {
+  o2: 'pair',
+  o4: 'pair',
+  o5: 'pair',
+  o9: 'pair',
+  o11: 'pair',
+  o6: 'multi',
+  o15: 'multi',
+  o16: 'multi',
+  o17: 'multi',
+};
+
+const PENALTY_SCOPE = {
+  p3: 'pair',
+  p8: 'pair',
+  p7: 'multi',
+  p13: 'multi',
+};
+
+export function scopeOf(id) {
+  return CORE_SCOPE[id] || OPTIONAL_SCOPE[id] || PENALTY_SCOPE[id] || 'both';
+}
+
+export function isPair(capacity) {
+  return Number(capacity) === 2;
+}
+
+function fitScope(list, capacity) {
+  const pair = isPair(capacity);
+  return list.filter((x) => {
+    const sc = scopeOf(x.id);
+    return sc === 'both' || (pair ? sc === 'pair' : sc === 'multi');
+  });
+}
+
+/** 该席位数下应当写入的核心条款 id */
+export function coreIdsFor(capacity) {
+  return isPair(capacity) ? CORE_IDS.slice() : CORE_IDS_MULTI.slice();
+}
+
+/** 该席位数下可选的可选条款 */
+export function optionalFor(locale, capacity) {
+  return fitScope(getContent(locale).optional, capacity);
+}
+
+/** 该席位数下可选的罚则 */
+export function penaltiesFor(locale, capacity) {
+  return fitScope(getContent(locale).penalties, capacity);
 }
 
 // 兼容旧引用

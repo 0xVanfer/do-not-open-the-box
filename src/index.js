@@ -124,7 +124,7 @@ app.get('/login', async (c) => {
       user: null,
       lang,
       path: '/login',
-      script: '<script type="module" src="/js/auth.js?v=8"></script>',
+      script: '<script type="module" src="/js/auth.js?v=9"></script>',
     }),
   );
 });
@@ -140,7 +140,7 @@ app.get('/register', async (c) => {
       user: null,
       lang,
       path: '/register',
-      script: '<script type="module" src="/js/auth.js?v=8"></script>',
+      script: '<script type="module" src="/js/auth.js?v=9"></script>',
     }),
   );
 });
@@ -206,7 +206,7 @@ app.get('/app/new', async (c) => {
       lang,
       active: 'app',
       path: '/app/new',
-      script: '<script type="module" src="/js/draft.js?v=8"></script>',
+      script: '<script type="module" src="/js/draft.js?v=9"></script>',
     }),
   );
 });
@@ -216,7 +216,7 @@ app.get('/t/:code', async (c) => {
   const user = await currentUser(c);
   const raw = await getTreatyByCode(c.env.DB, c.req.param('code'));
   if (!raw) return c.html(notFoundPage({ user, lang }), 404);
-  const t = await decorate(c.env.DB, raw);
+  const t = await decorate(c.env.DB, raw, user ? user.id : null);
   const [events, myPartyRaw] = await Promise.all([
     listEvents(c.env.DB, t.id, 30),
     user ? getParty(c.env.DB, t.id, user.id) : Promise.resolve(null),
@@ -285,7 +285,7 @@ app.get('/t/:code/sign', async (c) => {
       user,
       lang,
       path: `/t/${t.code}/sign`,
-      script: '<script type="module" src="/js/sign.js?v=8"></script>',
+      script: '<script type="module" src="/js/sign.js?v=9"></script>',
     }),
   );
 });

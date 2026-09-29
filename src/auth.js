@@ -81,7 +81,14 @@ export async function currentUser(c) {
   )
     .bind(token, now())
     .first();
-  return row || null;
+  if (!row) return null;
+  const n = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM parties WHERE user_id = ? AND status != 'exited'",
+  )
+    .bind(row.id)
+    .first();
+  row.treatyCount = n ? n.n : 0;
+  return row;
 }
 
 /** 供 API 使用：要求登录，否则抛 401 */

@@ -1,5 +1,7 @@
 // 数据访问层
 import { treatyCode } from './util.js';
+import { readSettings } from './settings.js';
+import { isPair } from './clauses.js';
 
 export function safeJson(str, fallback) {
   if (str === null || str === undefined) return fallback;
@@ -55,7 +57,7 @@ export async function listMyTreaties(db, userId) {
   const { results } = await db
     .prepare(
       `SELECT t.*, p.status AS my_status, p.role AS role, p.signed_at AS my_signed_at,
-              (SELECT COUNT(*) FROM parties x WHERE x.treaty_id = t.id AND x.status != 'exited') AS party_count,
+              (SELECT COUNT(*) FROM parties x WHERE x.treaty_id = t.id AND x.status NOT IN ('exited','pending')) AS party_count,
               (SELECT COUNT(*) FROM parties x WHERE x.treaty_id = t.id AND x.status = 'signed') AS signed_count
        FROM treaties t JOIN parties p ON p.treaty_id = t.id
        WHERE p.user_id = ? AND p.status != 'exited'
@@ -66,22 +68,58 @@ export async function listMyTreaties(db, userId) {
   return results || [];
 }
 
-export async function decorate(db, t) {
+export async function decorate(db, t, viewerId) {
   if (!t) return null;
   const parties = await listParties(db, t.id);
-  const active = parties.filter((p) => p.status !== 'exited');
+  const active = parties.filter((p) => p.status !== 'exited' && p.status !== 'pending');
   const signed = active.filter((p) => p.status === 'signed');
+  const pending = parties.filter((p) => p.status === 'pending');
   const t2 = { ...t };
   t2.clauses = safeJson(t.clauses, []);
   t2.optional = safeJson(t.optional, []);
   t2.extra_clauses = safeJson(t.extra_clauses, []);
   t2.penalties = safeJson(t.penalties, []);
+  t2.settings = readSettings(t.settings, t.capacity);
+  t2.pair = isPair(t.capacity);
   t2.parties = active;
+  t2.pending = pending;
   t2.exited = parties.filter((p) => p.status === 'exited');
   t2.signedCount = signed.length;
-  t2.capacityReached = t2.capacity > 0 && active.length >= t2.capacity;
-  t2.full = t2.capacity > 0 && signed.length >= t2.capacity;
+  t2.seatsLeft = Math.max(0, (t.capacity || 0) - active.length);
+  t2.full = t2.capacity > 0 && active.length >= t2.capacity;
+  t2.voters = signed.map((p) => ({ user_id: p.user_id, nickname: p.nickname }));
+  t2.voteMap = {};
+  t2.myVotes = [];
+  if (viewerId) {
+    const { results } = await db
+      .prepare('SELECT user_id, voter_id, approve FROM join_votes WHERE treaty_id = ?')
+      .bind(t.id)
+      .all();
+    for (const v of results || []) {
+      (t2.voteMap[v.user_id] = t2.voteMap[v.user_id] || []).push(v.voter_id);
+      if (v.voter_id === viewerId) t2.myVotes.push(v.user_id);
+    }
+  }
   return t2;
+}
+
+/** 提出加入申请（或直接加入）后，判断是否已获得现有全体已签署成员同意 */
+export async function pendingApprovals(db, treatyId, applicantId) {
+  const { results } = await db
+    .prepare(
+      `SELECT p.user_id AS voter_id, u.nickname
+         FROM parties p JOIN users u ON u.id = p.user_id
+        WHERE p.treaty_id = ? AND p.status = 'signed'`,
+    )
+    .bind(treatyId)
+    .all();
+  const voters = results || [];
+  const { results: votes } = await db
+    .prepare('SELECT voter_id FROM join_votes WHERE treaty_id = ? AND user_id = ? AND approve = 1')
+    .bind(treatyId, applicantId)
+    .all();
+  const approved = new Set((votes || []).map((v) => v.voter_id));
+  return { total: voters.length, approved: approved.size, voters, pending: voters.filter((v) => !approved.has(v.voter_id)) };
 }
 
 export async function activeClauseCount(t) {
@@ -93,7 +131,7 @@ export async function createTreaty(db, payload) {
   const res = await db
     .prepare(
       `INSERT INTO treaties
-        (code, title, creator_id, secrecy, duration, capacity, join_mode, visibility, status,
+        (code, title, creator_id, secrecy, duration, capacity, visibility, settings, status,
          clauses, optional, extra_clauses, penalties, pledge, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
     )
@@ -104,8 +142,8 @@ export async function createTreaty(db, payload) {
       payload.secrecy,
       payload.duration,
       payload.capacity,
-      payload.join_mode,
       payload.visibility,
+      JSON.stringify(payload.settings || {}),
       JSON.stringify(payload.clauses),
       JSON.stringify(payload.optional),
       JSON.stringify(payload.extra_clauses),

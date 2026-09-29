@@ -1,6 +1,7 @@
 // 服务端渲染视图（多语言 + 昼夜双主题）
 import { escapeHtml as esc, cnDate, bjDateTime, bjDate, daysBetween, nickMask } from './util.js';
 import { makeT, LOCALES, clientStrings } from './i18n.js';
+import { settingsFor } from './settings.js';
 import * as K from './clauses.js';
 
 /* ------------------------------ 模板小工具 ------------------------------ */
@@ -69,6 +70,11 @@ export function layout({ title, desc, body, user, lang = 'zh-CN', active = '', p
     '<svg class="ico-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
   const sun =
     '<svg class="ico-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const globe =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18"/></svg>';
+  const chev =
+    '<svg class="chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
   const themebtn = `<button class="iconbtn" id="themeBtn" type="button" aria-label="${esc(t('nav.theme'))}" title="${esc(
     t('nav.theme'),
   )}">${moon}${sun}</button>`;
@@ -96,19 +102,50 @@ export function layout({ title, desc, body, user, lang = 'zh-CN', active = '', p
     .join('');
 
   const next = encodeURIComponent(path);
-  const langSw = LOCALES.map(
-    (l) =>
-      `<a class="langbtn${l.code === lang ? ' on' : ''}" href="/lang/${l.code}?next=${next}" hreflang="${l.code}" title="${esc(
-        l.label,
-      )}">${esc(l.short)}</a>`,
-  ).join('');
+
+  const langMenu = `<div class="menu" data-menu>
+      <button class="iconbtn" type="button" data-menu-btn aria-haspopup="true" aria-expanded="false" aria-label="${esc(
+        t('nav.language'),
+      )}" title="${esc(t('nav.language'))}">${globe}</button>
+      <div class="menu-panel menu-right" hidden>
+        <div class="menu-title">${esc(t('nav.language'))}</div>
+        ${LOCALES.map(
+          (l) =>
+            `<a class="menu-item${l.code === lang ? ' on' : ''}" href="/lang/${l.code}?next=${next}" hreflang="${l.code}">${esc(
+              l.label,
+            )}${l.code === lang ? '<span class="tick">✓</span>' : ''}</a>`,
+        ).join('')}
+      </div>
+    </div>`;
 
   const userBox = user
-    ? `<a class="userchip" href="/u/${esc(encodeURIComponent(user.nickname))}"><span class="ua">${esc(user.avatar)}</span><span class="un">${esc(
-        user.nickname,
-      )}</span></a>
-       <button class="btn ghost sm" data-action="logout">${esc(t('nav.logout'))}</button>`
-    : `<a class="btn ghost sm" href="/login">${esc(t('nav.login'))}</a><a class="btn sm" href="/register">${esc(t('nav.register'))}</a>`;
+    ? `<div class="menu" data-menu>
+      <button class="usermenu-btn" type="button" data-menu-btn aria-haspopup="true" aria-expanded="false" aria-label="${esc(
+        t('nav.account'),
+      )}">
+        <span class="avatar-sm">${esc(user.avatar)}</span>
+        <span class="un">${esc(user.nickname)}</span>
+        ${chev}
+      </button>
+      <div class="menu-panel menu-right" hidden>
+        <div class="menu-title">${esc(t('nav.profile'))}</div>
+        <div class="user-card">
+          <span class="avatar-md">${esc(user.avatar)}</span>
+          <div class="user-card-body">
+            <b>${esc(user.nickname)}</b>
+            <span>${esc(t('app.uid'))} U-${String(user.id).padStart(4, '0')}</span>
+            <span>${esc(t('user.since'))} ${bjDate(user.created_at)}</span>
+            <span>${esc(t('user.treaties'))} ${Number(user.treatyCount || 0)}</span>
+            ${user.motto ? `<span class="uc-motto">「${esc(user.motto)}」</span>` : ''}
+          </div>
+        </div>
+        <a class="menu-item" href="/app">${esc(t('nav.app'))}</a>
+        <button class="menu-item danger" type="button" data-action="logout">${esc(t('nav.logout'))}</button>
+      </div>
+    </div>`
+    : `<a class="btn ghost sm" href="/login">${esc(t('nav.login'))}</a><a class="btn sm" href="/register">${esc(
+        t('nav.register'),
+      )}</a>`;
 
   return `<!doctype html>
 <html lang="${esc(lang)}">
@@ -118,7 +155,7 @@ export function layout({ title, desc, body, user, lang = 'zh-CN', active = '', p
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(siteDesc)}">
 <link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="/css/app.css?v=8">
+<link rel="stylesheet" href="/css/app.css?v=9">
 <script>${NO_FLASH}</script>
 ${ogTags}
 </head>
@@ -131,7 +168,7 @@ ${ogTags}
   </a>
   <nav class="nav">${nav}</nav>
   <div class="tools">
-    <div class="langsw" role="group" aria-label="${esc(t('nav.lang'))}">${langSw}</div>
+    ${langMenu}
     ${themebtn}
     <div class="userzone">${userBox}</div>
   </div>
@@ -150,14 +187,11 @@ ${bodyHTML}
     path,
     s: clientStrings(lang),
   }).replace(/</g, '\\u003c')}</script>
-<script type="module" src="/js/core.js?v=8"></script>
+<script type="module" src="/js/core.js?v=9"></script>
 ${script}
 </body>
 </html>`;
 }
-
-/* ------------------------------ 小组件 ------------------------------ */
-
 export function statusChip(lang, status) {
   const map = K.statusMap(lang);
   const s = map[status] || map.draft;
@@ -391,16 +425,8 @@ export function newPage({ user, lang }) {
   const penLabel = K.penLabel(lang);
   const secr = K.secrecyMap(lang);
   const dur = K.durationMap(lang);
+  const settingList = settingsFor(99); // 多人条约可见的设置项
   const nw = (n) => K.numWord(lang, n);
-  const caps = [
-    [2, T('new.cap2')],
-    [3, T('new.cap3')],
-    [4, T('new.cap4')],
-    [5, T('new.cap5')],
-    [6, T('new.cap6')],
-    [8, T('new.cap8')],
-    [0, T('new.capAny')],
-  ];
 
   return html`
 <section class="pagehead">
@@ -410,7 +436,7 @@ export function newPage({ user, lang }) {
   </div>
 </section>
 
-<form id="draft-form" class="draft" data-core="${core.length}">
+<form id="draft-form" class="draft" data-core="8" data-nums="${JSON.stringify(K.numWords(lang))}" data-add-label="${addLabel}" data-pen-label="${penLabel}">
   <div class="draft-main">
     <fieldset class="card">
       <legend>${T('new.legend1')}</legend>
@@ -418,7 +444,7 @@ export function newPage({ user, lang }) {
         <input id="d-title" maxlength="60" placeholder="${T('new.fieldTitle.ph')}">
         <small class="fieldnote">${T('new.fieldTitle.note')}</small>
       </label>
-      <div class="row3">
+      <div class="row2">
         <label class="field"><span>${T('new.secrecy')}</span>
           <select id="d-secrecy">
             ${Object.entries(secr).map(
@@ -434,18 +460,18 @@ export function newPage({ user, lang }) {
             )}
           </select>
         </label>
-        <label class="field"><span>${T('new.capacity')}</span>
-          <select id="d-capacity">
-            ${caps.map(([v, label], i) => raw(`<option value="${v}"${i === 0 ? ' selected' : ''}>${esc(label)}</option>`))}
-          </select>
-        </label>
       </div>
       <div class="row2">
-        <label class="field"><span>${T('new.join')}</span>
-          <select id="d-join">
-            <option value="link">${T('new.join.link')}</option>
-            <option value="approval">${T('new.join.approval')}</option>
-          </select>
+        <label class="field"><span>${T('new.capacity')}</span>
+          <div class="segs" id="cap-segs" role="group" aria-label="${T('new.capacity')}">
+            <button type="button" class="seg on" data-mode="pair">${T('new.cap.pair')}</button>
+            <button type="button" class="seg" data-mode="multi">${T('new.cap.multi')}</button>
+          </div>
+          <div class="cap-n" id="cap-n" hidden>
+            <input id="d-capacity-n" type="number" min="2" max="99" step="1" value="4" inputmode="numeric" aria-label="${T('new.cap.n')}">
+            <span class="hint">${T('new.cap.range')}</span>
+          </div>
+          <input type="hidden" id="d-capacity" value="2">
         </label>
         <label class="field"><span>${T('new.visibility')}</span>
           <select id="d-visibility">
@@ -454,15 +480,27 @@ export function newPage({ user, lang }) {
           </select>
         </label>
       </div>
+      <p class="sect-note cap-note" id="cap-note"></p>
+      <div class="setblock">
+        <div class="setblock-h">${T('new.set.title')}</div>
+        ${settingList.map(
+          (s) =>
+            raw(`<label class="switchline" data-scope="${s.scope}">
+          <input type="checkbox" class="set-toggle" data-key="${s.key}" checked>
+          <span><b>${esc(T(s.key === 'openJoin' ? 'new.set.alwaysJoin' : 'new.set.autoApprove'))}</b>
+          <em>${esc(T(s.key === 'openJoin' ? 'new.set.alwaysJoin.desc' : 'new.set.autoApprove.desc'))}</em></span>
+        </label>`),
+        )}
+      </div>
     </fieldset>
 
     <fieldset class="card">
       <legend>${T('new.legend2')}</legend>
       <p class="sect-note">${T('new.core.note')}</p>
-      <div class="clause-list locked">
+      <div class="clause-list locked" id="core-list">
         ${core.map(
           (c) => raw(`
-          <div class="clause on fixed">
+          <div class="clause on fixed" data-scope="${K.scopeOf(c.id)}">
             <div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b><span class="lock">${esc(T('new.locked'))}</span></div>
             <p>${esc(c.text)}</p>
             ${c.text2 ? `<p class="clause-p2">${esc(c.text2)}</p>` : ''}
@@ -470,14 +508,14 @@ export function newPage({ user, lang }) {
         )}
       </div>
       <p class="sect-note">${T('new.opt.note')}</p>
-      <div class="clause-list">
+      <div class="clause-list" id="opt-list">
         ${opt.map(
           (c, i) => raw(`
-          <label class="clause pick${i < 6 ? ' on' : ''}">
+          <label class="clause pick${i < 6 ? ' on' : ''}" data-scope="${K.scopeOf(c.id)}">
             <div class="clause-h">
-              <b><input type="checkbox" class="opt-clause" value="${c.id}"${i < 6 ? ' checked' : ''}> ${esc(addLabel)} ${esc(
-                nw(i + 1),
-              )} · ${esc(c.title)}</b>
+              <b><input type="checkbox" class="opt-clause" value="${c.id}"${i < 6 ? ' checked' : ''}> <span class="cno">${esc(
+                addLabel,
+              )} ${esc(nw(i + 1))}</span> · ${esc(c.title)}</b>
             </div>
             <p>${esc(c.text)}</p>
           </label>`),
@@ -491,14 +529,14 @@ export function newPage({ user, lang }) {
     <fieldset class="card">
       <legend>${T('new.legend3')}</legend>
       <p class="sect-note">${T('new.pen.note')}</p>
-      <div class="clause-list">
+      <div class="clause-list" id="pen-list">
         ${pens.map(
           (p, i) => raw(`
-          <label class="clause pick${i < 3 ? ' on' : ''}">
+          <label class="clause pick${i < 3 ? ' on' : ''}" data-scope="${K.scopeOf(p.id)}">
             <div class="clause-h">
-              <b><input type="checkbox" class="opt-penalty" value="${p.id}"${i < 3 ? ' checked' : ''}> ${esc(
+              <b><input type="checkbox" class="opt-penalty" value="${p.id}"${i < 3 ? ' checked' : ''}> <span class="cno">${esc(
                 penLabel,
-              )} ${esc(nw(i + 1))} · ${esc(p.title)}</b>
+              )} ${esc(nw(i + 1))}</span> · ${esc(p.title)}</b>
             </div>
             <p>${esc(p.text)}</p>
             ${
@@ -550,25 +588,38 @@ export function newPage({ user, lang }) {
   </aside>
 </form>`;
 }
-
-/* ------------------------------ 条约详情 ------------------------------ */
-
 export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
   const T = makeT(lang);
-  const isParty = !!myParty && myParty.status !== 'exited';
-  const canSign = user && isParty && myParty.status !== 'signed' && t.status !== 'ended';
+  const my = myParty;
+  const isMember = !!my && (my.status === 'joined' || my.status === 'signed');
+  const isSigned = !!my && my.status === 'signed';
+  const isPending = !!my && my.status === 'pending';
+  const isCreator = !!user && t.creator_id === user.id;
+  const canSign = isMember && my.status === 'joined' && t.status !== 'ended';
+
+  const sealedNow = !['draft', 'recruiting'].includes(t.status);
+  const roomForMore = t.seatsLeft > 0;
+  const joinBlockedBySettings = sealedNow && (!t.settings.openJoin || t.pair);
   const canJoin =
-    user && !myParty && ['draft', 'recruiting'].includes(t.status) && (!t.capacity || t.parties.length < t.capacity);
-  const isCreator = user && t.creator_id === user.id;
+    !!user && !isMember && !isPending && t.status !== 'ended' && roomForMore && !joinBlockedBySettings;
+  const joinNeedVote = !t.settings.autoApprove;
+
+  const joinReason = (() => {
+    if (t.status === 'ended') return T('tp.join.closed');
+    if (!roomForMore) return t.pair ? T('tp.setting.pairLocked') : T('tp.join.full');
+    if (t.pair && sealedNow) return T('tp.setting.pairLocked');
+    if (sealedNow && !t.settings.openJoin) return T('tp.join.closed');
+    return '';
+  })();
 
   const slots = [];
   const total = Math.max(t.capacity || t.parties.length, t.parties.length, 2);
   for (let i = 0; i < total; i++) slots.push(t.parties[i] || null);
-  const openSeats = t.capacity ? Math.max(0, t.capacity - t.signedCount) : 0;
 
   const sec = K.secrecyMap(lang)[t.secrecy] || K.secrecyMap(lang).internal;
   const dur = K.durationMap(lang)[t.duration] || K.durationMap(lang).forever;
   const sealKey = ['draft', 'recruiting', 'active', 'disputed', 'ended'].includes(t.status) ? t.status : 'draft';
+  const voters = t.voters || [];
 
   return html`
 <section class="treaty-head card">
@@ -577,21 +628,24 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
       <span class="code big">${t.code}</span>
       ${statusChip(lang, t.status)}
       ${secrecyChip(lang, t.secrecy)}
+      ${raw(
+        `<span class="chip ${t.pair ? 'tone-info' : 'tone-warn'}">${esc(T(t.pair ? 'new.cap.pair' : 'new.cap.multi'))}</span>`,
+      )}
       ${t.visibility === 'private' ? raw(`<span class="chip tone-muted">${esc(T('tp.private'))}</span>`) : ''}
     </div>
     <h1 class="t-title">${t.title}</h1>
     <p class="muted">${T('tp.meta', {
       secrecy: sec.label,
       duration: dur.label,
-      capacity: t.capacity ? T('tp.capacityN', { n: t.capacity }) : T('tp.capacityAny'),
+      capacity: T('tp.capacityN', { n: t.capacity }),
       n: t.signedCount,
     })}</p>
     <div class="finger">
       <span>${T('tp.finger')}</span><code>${extra.fingerprint}</code>
       <span class="dot"></span><span>${T('tp.views', { n: t.views })}</span>
       ${
-        openSeats > 0
-          ? raw(`<span class="dot"></span><span class="chip tone-info">${esc(T('card.label.inviteBig2', { n: openSeats }))}</span>`)
+        !t.pair && roomForMore
+          ? raw(`<span class="dot"></span><span class="chip tone-info">${esc(T('card.label.inviteBig2', { n: t.seatsLeft }))}</span>`)
           : ''
       }
     </div>
@@ -600,6 +654,20 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
     <div class="seal-big ${t.status}">${T('tp.seal.' + sealKey)}</div>
   </div>
 </section>
+
+${
+  isPending
+    ? html`<section class="card notice-card">
+      <div class="notice-row">
+        <span class="chip tone-warn">${T('tp.join.pending')}</span>
+      </div>
+      <p class="muted tiny">${T('tp.join.waiting', {
+        a: (t.voteMap[user.id] || []).length,
+        b: voters.length,
+      })}</p>
+    </section>`
+    : ''
+}
 
 <section class="card">
   <h3 class="sect-h">${T('tp.seats')}</h3>
@@ -614,11 +682,7 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
               <span class="s-state">${
                 p.status === 'signed'
                   ? esc(T('tp.state.signed', { date: bjDate(p.signed_at) }))
-                  : p.status === 'exited'
-                    ? esc(T('tp.state.exited'))
-                    : p.status === 'pending'
-                      ? esc(T('tp.state.pending'))
-                      : esc(T('tp.state.unsigned'))
+                  : esc(T('tp.state.unsigned'))
               }</span>
             </div>`
           : `<div class="seat empty"><span class="s-av ghost">＋</span><b>${esc(T('tp.seatEmpty'))}</b><span class="s-state">${esc(
@@ -626,11 +690,69 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
             )}</span></div>`,
       ),
     )}
+    ${(t.pending || []).map(
+      (p) => raw(`<div class="seat pending">
+        <span class="s-av">${esc(p.avatar)}</span>
+        <b>@${esc(p.nickname)}</b>
+        <span class="s-role">${esc(T('tp.role.party'))}</span>
+        <span class="s-state">${esc(T('tp.join.pending'))}</span>
+      </div>`),
+    )}
   </div>
   ${t.exited.length
     ? html`<p class="muted tiny">${T('tp.exitedList', { list: t.exited.map((p) => '@' + p.nickname).join(' / ') })}</p>`
     : ''}
 </section>
+
+${
+  isSigned && (t.pending || []).length
+    ? html`<section class="card">
+      <h3 class="sect-h">${T('tp.pendingTitle')}</h3>
+      ${t.pending.map((p) => {
+        const approved = (t.voteMap[p.user_id] || []).length;
+        const voted = (t.myVotes || []).includes(p.user_id);
+        return raw(`
+        <div class="penalty apply-item">
+          <div class="clause-h">
+            <b>@${esc(p.nickname)}</b>
+            <span class="chip tone-warn">${esc(T('tp.join.waiting', { a: approved, b: voters.length }))}</span>
+          </div>
+          <p class="tiny muted">${esc(T('tp.join.needAll', { n: voters.length }))}</p>
+          ${
+            voted
+              ? `<p class="tiny voted-note">${esc(T('tp.join.voted'))}</p>`
+              : `<div class="action-row">
+                  <button class="btn" data-action="vote" data-code="${t.code}" data-uid="${p.user_id}" data-approve="1">${T(
+                    'tp.approveJoin',
+                  )}</button>
+                  <button class="btn ghost" data-action="vote" data-code="${t.code}" data-uid="${p.user_id}" data-approve="0">${esc(
+                    T('tp.rejectJoin'),
+                  )}</button>
+                </div>`
+          }
+        </div>`);
+      })}
+    </section>`
+    : ''
+}
+
+${
+  !isMember && !isPending
+    ? html`<section class="card join-card">
+      ${
+        canJoin
+          ? html`<div class="join-row">
+              <div>
+                <h3 class="sect-h">${T('tp.act.join')}</h3>
+                <p class="muted tiny">${joinNeedVote ? T('tp.join.needAll', { n: voters.length }) : T('tp.join.auto')}</p>
+              </div>
+              <button class="btn lg" data-action="join" data-code="${t.code}">${T('tp.join.request')}</button>
+            </div>`
+          : html`<p class="muted tiny">${joinReason}</p>`
+      }
+    </section>`
+    : ''
+}
 
 <section class="card">
   <h3 class="sect-h">${T('tp.body')}</h3>
@@ -691,13 +813,13 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
 </section>
 
 ${
-  isParty && myParty.optional.length !== t.optional.length
+  isMember && isSigned && my.optional.length !== t.optional.length
     ? html`<section class="card">
       <h3 class="sect-h">${T('tp.reserve.title')}</h3>
       <p class="muted tiny">${T('tp.reserve.note')}</p>
       <div class="clause-list locked">
         ${t.optional
-          .filter((id) => !myParty.optional.includes(id))
+          .filter((id) => !my.optional.includes(id))
           .map((id) => K.findClause(lang, id))
           .filter(Boolean)
           .map(
@@ -749,6 +871,32 @@ ${
     : ''
 }
 
+${
+  isCreator && t.status !== 'ended'
+    ? html`<section class="card">
+      <h3 class="sect-h">${T('tp.setting.title')}</h3>
+      <p class="muted tiny">${T('tp.setting.note')}</p>
+      ${
+        t.pair
+          ? html`<p class="muted tiny">${T('tp.setting.pairLocked')}</p>`
+          : html`<div class="setblock">
+              ${settingsFor(t.capacity).map(
+                (s) =>
+                  raw(`<label class="switchline">
+                <input type="checkbox" class="set-toggle" data-key="${s.key}"${
+                    t.settings[s.key] ? ' checked' : ''
+                  }>
+                <span><b>${esc(T(s.key === 'openJoin' ? 'tp.setting.openJoin' : 'tp.setting.autoApprove'))}</b>
+                <em>${esc(T(s.key === 'openJoin' ? 'tp.setting.openJoin.desc' : 'tp.setting.autoApprove.desc'))}</em></span>
+              </label>`),
+              )}
+            </div>
+            <button class="btn" id="save-settings" data-code="${t.code}">${T('tp.setting.save')}</button>`
+      }
+    </section>`
+    : ''
+}
+
 <section class="card">
   <h3 class="sect-h">${T('tp.timeline')}</h3>
   <ol class="timeline">${events.map((e) => raw(eventHTML(lang, e)))}</ol>
@@ -758,38 +906,20 @@ ${
   <h3 class="sect-h">${T('tp.actions')}</h3>
   <div class="action-row">
     ${canSign ? raw(`<a class="btn lg" href="/t/${t.code}/sign">${esc(T('tp.act.sign'))}</a>`) : ''}
-    ${canJoin ? raw(`<button class="btn lg" data-action="join" data-code="${t.code}">${esc(T('tp.act.join'))}</button>`) : ''}
-    ${
-      isCreator && extra.pending && extra.pending.length
-        ? raw(
-            extra.pending
-              .map(
-                (p) =>
-                  `<button class="btn lg" data-action="approve" data-code="${t.code}" data-uid="${p.user_id}">${esc(
-                    T('tp.act.approve', { nick: '@' + p.nickname }),
-                  )}</button>` +
-                  `<button class="btn ghost" data-action="reject" data-code="${t.code}" data-uid="${p.user_id}">${esc(
-                    T('tp.act.reject'),
-                  )}</button>`,
-              )
-              .join(''),
-          )
-        : ''
-    }
     ${
       isCreator && t.status === 'recruiting' && t.signedCount >= 2
         ? raw(`<button class="btn lg" data-action="seal" data-code="${t.code}">${esc(T('tp.act.seal'))}</button>`)
         : ''
     }
-    ${isParty ? raw(`<a class="btn" href="/t/${t.code}/card">${esc(T('tp.act.card'))}</a>`) : ''}
-    ${isParty ? raw(`<button class="btn" data-action="copy-link" data-link="${extra.url}">${esc(T('tp.act.copyLink'))}</button>`) : ''}
+    ${isMember ? raw(`<a class="btn" href="/t/${t.code}/card">${esc(T('tp.act.card'))}</a>`) : ''}
+    ${isMember ? raw(`<button class="btn" data-action="copy-link" data-link="${extra.url}">${esc(T('tp.act.copyLink'))}</button>`) : ''}
     ${
-      isParty && t.status !== 'ended' && t.parties.length > 1
+      isSigned && t.status !== 'ended' && t.parties.length > 1
         ? raw(`<button class="btn danger" data-action="charge" data-code="${t.code}">${esc(T('tp.act.charge'))}</button>`)
         : ''
     }
     ${
-      isParty && t.status !== 'ended'
+      isMember && t.status !== 'ended'
         ? raw(`<button class="btn danger ghost" data-action="exit" data-code="${t.code}">${esc(T('tp.act.exit'))}</button>`)
         : ''
     }
@@ -805,7 +935,6 @@ ${
   </div>
 </section>`;
 }
-
 function penaltyHTML(lang, p, i = 0) {
   const T = makeT(lang);
   if (p.custom) {
@@ -827,6 +956,9 @@ function penaltyHTML(lang, p, i = 0) {
 const EVENT_KEY = {
   created: 'ev.created',
   joined: 'ev.joined',
+  requested: 'ev.requested',
+  voted: 'ev.voted',
+  settings: 'ev.settings',
   signed: 'ev.signed',
   sealed: 'ev.sealed',
   checkin: 'ev.checkin',
@@ -836,7 +968,6 @@ const EVENT_KEY = {
   ended: 'ev.ended',
   card: 'ev.card',
 };
-
 function eventHTML(lang, e) {
   const T = makeT(lang);
   let payload = {};
@@ -1117,7 +1248,7 @@ export function cardPage({ treaty: t, user, lang }) {
 
 <script type="application/json" id="card-data">${raw(JSON.stringify(cardData).replace(/</g, '\\u003c'))}</script>
 <script src="/vendor/qrcode.js"></script>
-<script type="module" src="/js/card.js?v=8"></script>`;
+<script type="module" src="/js/card.js?v=9"></script>`;
 }
 
 /* ------------------------------ 公示墙 ------------------------------ */
@@ -1170,6 +1301,12 @@ export function lawPage({ lang }) {
   const pens = K.penalties(lang);
   const addLabel = K.addLabel(lang);
   const penLabel = K.penLabel(lang);
+  const scopeChip = (id) => {
+    const s = K.scopeOf(id);
+    if (s === 'pair') return raw(`<span class="chip tone-info">${esc(T('law.scope.pair'))}</span>`);
+    if (s === 'multi') return raw(`<span class="chip tone-warn">${esc(T('law.scope.multi'))}</span>`);
+    return raw(`<span class="chip tone-muted">${esc(T('law.scope.both'))}</span>`);
+  };
   return html`
 <section class="pagehead">
   <div>
@@ -1183,7 +1320,7 @@ export function lawPage({ lang }) {
   <div class="clause-list locked">
     ${core.map(
       (c) =>
-        raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b></div><p>${esc(
+        raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b>${scopeChip(c.id).value}</div><p>${esc(
           c.text,
         )}</p>${c.text2 ? `<p class="clause-p2">${esc(c.text2)}</p>` : ''}</div>`),
     )}
@@ -1197,7 +1334,7 @@ export function lawPage({ lang }) {
       (c, i) =>
         raw(`<div class="clause"><div class="clause-h"><b>${esc(addLabel)} ${esc(K.numWord(lang, i + 1))} · ${esc(
           c.title,
-        )}</b></div><p>${esc(c.text)}</p></div>`),
+        )}</b>${scopeChip(c.id).value}</div><p>${esc(c.text)}</p></div>`),
     )}
   </div>
 </section>
@@ -1209,9 +1346,12 @@ export function lawPage({ lang }) {
       (p, i) =>
         raw(`<div class="penalty"><div class="clause-h"><b>${esc(penLabel)} ${esc(K.numWord(lang, i + 1))} · ${esc(
           p.title,
-        )}</b></div><p>${esc(p.text)}</p></div>`),
+        )}</b>${scopeChip(p.id).value}</div><p>${esc(p.text)}</p></div>`),
     )}
   </div>
+  <p class="tiny muted scope-legend">${T('law.scope')}：${esc(T('law.scope.both'))} · ${esc(T('law.scope.pair'))} · ${esc(
+    T('law.scope.multi'),
+  )}</p>
 </section>
 
 <section class="card notice">
@@ -1220,9 +1360,6 @@ export function lawPage({ lang }) {
   <p class="muted">${T('law.lastP2')}</p>
 </section>`;
 }
-
-/* ------------------------------ 分享落地页 ------------------------------ */
-
 export function sharePage({ treaty: t, lang, ogImage }) {
   const T = makeT(lang);
   const names = t.parties.map((p) => '@' + p.nickname);

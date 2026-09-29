@@ -300,32 +300,68 @@ svg {
   min-width: 0;
 }
 
-.langsw {
-  display: flex;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
+/* 下拉菜单：绝对定位浮层，不参与导航栏布局，避免把导航挤变形 */
+.menu {
+  position: relative;
 }
-.langbtn {
-  padding: 5px 9px;
-  font-size: 12.5px;
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 200px;
+  max-width: min(84vw, 320px);
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  box-shadow: var(--shadow);
+  z-index: 60;
+}
+.menu-panel[hidden] {
+  display: none;
+}
+.menu-title {
+  font-size: 11px;
+  letter-spacing: 0.12em;
   color: var(--muted);
+  padding: 6px 10px 8px;
+  font-family: var(--mono);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
   line-height: 1.5;
-  text-decoration: none;
-  border-right: 1px solid var(--line);
+  text-align: left;
+  border-radius: 4px;
+  cursor: pointer;
 }
-.langbtn:last-child {
-  border-right: none;
-}
-.langbtn:hover {
-  color: var(--paper);
+.menu-item:hover {
   background: var(--stage);
+  color: var(--paper);
   text-decoration: none;
 }
-.langbtn.on {
-  color: var(--btn-ink);
-  background: linear-gradient(180deg, var(--gold-2), var(--gold));
+.menu-item.on {
+  color: var(--gold-2);
   font-weight: 600;
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.menu-item .tick {
+  color: var(--gold);
+  font-size: 12px;
+  flex: none;
 }
 
 .iconbtn {
@@ -365,29 +401,70 @@ svg {
   gap: 8px;
   min-width: 0;
 }
-.userchip {
+.usermenu-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px 5px 6px;
+  gap: 7px;
+  padding: 4px 9px 4px 5px;
   border: 1px solid var(--line);
   border-radius: 999px;
+  background: transparent;
   color: var(--text);
+  font-family: inherit;
   font-size: 13.5px;
+  cursor: pointer;
+  max-width: 200px;
   min-width: 0;
 }
-.userchip:hover {
+.usermenu-btn:hover {
   border-color: var(--gold);
-  text-decoration: none;
 }
-.userchip .un {
-  max-width: 108px;
+.usermenu-btn .un {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 116px;
 }
-.ua {
+.usermenu-btn .chev {
+  opacity: 0.6;
+  flex: none;
+}
+.avatar-sm {
+  font-size: 16px;
+  line-height: 1;
+  flex: none;
+}
+.avatar-md {
+  font-size: 26px;
+  line-height: 1;
+  flex: none;
+}
+.user-card {
+  display: flex;
+  gap: 12px;
+  padding: 6px 10px 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+.user-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.user-card-body b {
+  font-family: var(--serif);
   font-size: 15px;
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+.user-card-body span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.user-card-body .uc-motto {
+  color: var(--gold-2);
+  font-family: var(--serif);
 }
 
 /* ------------------------------ 通用块 ------------------------------ */
@@ -1781,6 +1858,130 @@ input[type='checkbox'] {
   flex-wrap: wrap;
 }
 
+/* ------------------------------ 分段控件 / 设置 ------------------------------ */
+
+.segs {
+  display: flex;
+  gap: 6px;
+}
+.seg {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  transition: 0.18s;
+}
+.seg:hover {
+  border-color: var(--line-2);
+}
+.seg.on {
+  border-color: var(--gold);
+  background: rgba(150, 115, 30, 0.12);
+  color: var(--gold-2);
+  font-weight: 600;
+}
+.cap-n {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* 作者样式里的 display 会盖过 hidden 属性，这里显式让位 */
+.cap-n[hidden] {
+  display: none;
+}
+.cap-n input {
+  width: 96px;
+}
+.cap-note {
+  margin: 6px 0 14px;
+}
+.setblock {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  background: var(--stage);
+  margin-bottom: 14px;
+}
+.setblock-h {
+  font-size: 13px;
+  color: var(--gold-2);
+  font-family: var(--serif);
+  margin-bottom: 6px;
+}
+.switchline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.switchline + .switchline {
+  border-top: 1px dashed var(--line-soft);
+}
+.switchline > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.switchline b {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.switchline em {
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.scope-hidden {
+  display: none !important;
+}
+.scope-legend {
+  margin-top: 14px;
+}
+
+/* ------------------------------ 加入申请 ------------------------------ */
+
+.join-card .join-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.join-card .sect-h {
+  margin-bottom: 4px;
+}
+.apply-item {
+  margin-bottom: 12px;
+}
+.apply-item .action-row {
+  margin-top: 12px;
+}
+.voted-note {
+  color: var(--gold-2);
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.notice-card .notice-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
 /* ------------------------------ 响应式 ------------------------------ */
 
 @media (max-width: 1080px) {
@@ -1880,8 +2081,12 @@ input[type='checkbox'] {
   .brand-txt em {
     display: none;
   }
-  .userchip .un {
-    max-width: 70px;
+  .usermenu-btn .un,
+  .usermenu-btn .chev {
+    display: none;
+  }
+  .usermenu-btn {
+    padding: 5px 7px;
   }
   .btn.lg {
     padding: 11px 16px;

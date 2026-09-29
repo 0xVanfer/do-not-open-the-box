@@ -1,4 +1,4 @@
-// 起草条约：实时预览 + 提交
+// 起草条约：席位 2/n、条款按双人/多人过滤、实时预览与提交
 import { api, toast, tr, LANG } from './core.js';
 
 const $ = (id) => document.getElementById(id);
@@ -7,6 +7,73 @@ const lines = (s) =>
     .split('\n')
     .map((x) => x.trim())
     .filter(Boolean);
+
+const form = $('draft-form');
+const NUMS = JSON.parse(form.dataset.nums || '[]');
+const ADD_LABEL = form.dataset.addLabel || '';
+const PEN_LABEL = form.dataset.penLabel || '';
+
+let capMode = 'pair'; // 'pair' | 'multi'
+
+/* ------------------------------ 席位 ------------------------------ */
+
+function capacity() {
+  if (capMode === 'pair') return 2;
+  const raw = Math.floor(Number($('d-capacity-n').value));
+  const n = Number.isFinite(raw) ? raw : 2;
+  return Math.min(99, Math.max(2, n));
+}
+
+function isPairNow() {
+  return capacity() === 2;
+}
+
+/* ------------------------------ 适用范围过滤 ------------------------------ */
+
+function scopeVisible(scope, pair) {
+  if (scope === 'both' || !scope) return true;
+  return pair ? scope === 'pair' : scope === 'multi';
+}
+
+function applyScope() {
+  const pair = isPairNow();
+
+  // 核心条款：多人条约多一条「多边效力」
+  let coreCount = 0;
+  document.querySelectorAll('#core-list .clause').forEach((el) => {
+    const show = scopeVisible(el.dataset.scope, pair);
+    el.classList.toggle('scope-hidden', !show);
+    if (show) coreCount++;
+  });
+  form.dataset.core = String(coreCount || 8);
+
+  renumber('#opt-list .clause', ADD_LABEL, pair);
+  renumber('#pen-list .clause', PEN_LABEL, pair);
+
+  // 双人条约不显示「允许新成员申请加入」
+  document.querySelectorAll('.switchline[data-scope]').forEach((el) => {
+    el.classList.toggle('scope-hidden', !scopeVisible(el.dataset.scope, pair));
+  });
+
+  $('cap-note').textContent = pair ? tr('new.cap.note.pair') : tr('new.cap.note.multi', { n: capacity() });
+}
+
+function renumber(sel, label, pair) {
+  let i = 0;
+  document.querySelectorAll(sel).forEach((el) => {
+    const show = scopeVisible(el.dataset.scope, pair);
+    el.classList.toggle('scope-hidden', !show);
+    const cb = el.querySelector('input[type=checkbox]');
+    if (cb && el.dataset.def === undefined) el.dataset.def = cb.checked ? '1' : '0';
+    if (cb) cb.checked = show ? el.dataset.def === '1' : false;
+    if (!show) return;
+    i++;
+    const cno = el.querySelector('.cno');
+    if (cno) cno.textContent = `${label} ${NUMS[i - 1] || i}`;
+  });
+}
+
+/* ------------------------------ 实时预览 ------------------------------ */
 
 function today() {
   const locale = LANG === 'en' ? 'en-US' : LANG === 'zh-TW' ? 'zh-TW' : 'zh-CN';
@@ -17,14 +84,17 @@ function today() {
   }
 }
 
-const form = $('draft-form');
-const coreCount = Number(form.dataset.core || 7);
+const visibleChecked = (cls, listSel) =>
+  [...document.querySelectorAll(`${listSel} .${cls}:checked`)].filter(
+    (cb) => !cb.closest('.clause').classList.contains('scope-hidden'),
+  ).length;
 
 function refresh() {
   const title = $('d-title').value.trim() || tr('new.previewDefaultTitle');
-  const optCount = document.querySelectorAll('.opt-clause:checked').length;
+  const coreCount = Number(form.dataset.core || 8);
+  const optCount = visibleChecked('opt-clause', '#opt-list');
   const extraCount = lines($('d-extra-clauses').value).length;
-  const penCount = document.querySelectorAll('.opt-penalty:checked').length;
+  const penCount = visibleChecked('opt-penalty', '#pen-list');
   const extraPen = lines($('d-extra-penalties').value).length;
 
   $('p-title').textContent = title;
@@ -34,7 +104,7 @@ function refresh() {
   $('p-list').innerHTML = [
     [tr('new.pf.secrecy'), $('d-secrecy').selectedOptions[0].textContent.split(' · ')[0]],
     [tr('new.pf.duration'), $('d-duration').selectedOptions[0].textContent],
-    [tr('new.pf.capacity'), $('d-capacity').selectedOptions[0].textContent],
+    [tr('new.pf.capacity'), tr(isPairNow() ? 'new.cap.pair' : 'new.cap.multi')],
     [tr('new.pf.sealed'), today()],
     [tr('new.pf.clauses'), String(coreCount + optCount + extraCount)],
     [tr('new.pf.penalties'), String(penCount + extraPen)],
@@ -43,10 +113,32 @@ function refresh() {
     .join('');
 }
 
+/* ------------------------------ 交互绑定 ------------------------------ */
+
+document.querySelectorAll('#cap-segs .seg').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('#cap-segs .seg').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    capMode = b.dataset.mode;
+    $('cap-n').hidden = capMode !== 'multi';
+    $('d-capacity').value = String(capacity());
+    applyScope();
+    refresh();
+  });
+});
+
+$('d-capacity-n').addEventListener('input', () => {
+  $('d-capacity').value = String(capacity());
+  applyScope();
+  refresh();
+});
+
 document.querySelectorAll('input, select, textarea').forEach((el) => {
   el.addEventListener('input', refresh);
   el.addEventListener('change', refresh);
 });
+
+applyScope();
 refresh();
 
 form.addEventListener('submit', async (e) => {
@@ -57,12 +149,19 @@ form.addEventListener('submit', async (e) => {
   btn.disabled = true;
 
   const penalties = [];
-  document.querySelectorAll('.opt-penalty:checked').forEach((cb) => {
+  document.querySelectorAll('#pen-list .opt-penalty:checked').forEach((cb) => {
     const params = {};
     document.querySelectorAll(`input[data-pid="${cb.value}"]`).forEach((inp) => {
       params[inp.dataset.key] = inp.value;
     });
     penalties.push({ id: cb.value, params });
+  });
+
+  const settings = {};
+  document.querySelectorAll('.set-toggle').forEach((cb) => {
+    const wrap = cb.closest('.switchline');
+    if (wrap && wrap.classList.contains('scope-hidden')) return;
+    settings[cb.dataset.key] = cb.checked;
   });
 
   try {
@@ -72,10 +171,12 @@ form.addEventListener('submit', async (e) => {
         title: $('d-title').value.trim(),
         secrecy: $('d-secrecy').value,
         duration: $('d-duration').value,
-        capacity: Number($('d-capacity').value),
-        join_mode: $('d-join').value,
+        capacity: capacity(),
         visibility: $('d-visibility').value,
-        optional: [...document.querySelectorAll('.opt-clause:checked')].map((x) => x.value),
+        settings,
+        optional: [...document.querySelectorAll('#opt-list .opt-clause:checked')]
+          .filter((cb) => !cb.closest('.clause').classList.contains('scope-hidden'))
+          .map((x) => x.value),
         extra_clauses: lines($('d-extra-clauses').value).join('\n'),
         penalties,
         extra_penalties: lines($('d-extra-penalties').value).join('\n'),

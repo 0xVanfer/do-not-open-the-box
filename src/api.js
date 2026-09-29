@@ -2,7 +2,17 @@
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { createUser, verifyUser, startSession, endSession, requireUser, currentUser, publicUser } from './auth.js';
-import { createTreaty, getTreatyByCode, getParty, listParties, logEvent, safeJson, publicWall, platformStats } from './data.js';
+import {
+  createTreaty,
+  getTreatyByCode,
+  getParty,
+  listParties,
+  logEvent,
+  safeJson,
+  publicWall,
+  platformStats,
+  pendingApprovals,
+} from './data.js';
 import { randomToken } from './util.js';
 import { normalizeLocale, fromAcceptLanguage, makeT, COOKIE_LANG, DEFAULT_LOCALE } from './i18n.js';
 import {
@@ -13,14 +23,34 @@ import {
   optionalClauses,
   penalties as penaltyLib,
   findPenalty,
+  coreIdsFor,
+  optionalFor,
+  penaltiesFor,
+  isPair,
 } from './clauses.js';
+import { readSettings, mergeSettings } from './settings.js';
 
 const api = new Hono();
 
 /* --------------------------- 基础工具 --------------------------- */
 
 const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
-const CAPACITIES = [2, 3, 4, 5, 6, 8, 0];
+const CAPACITY_MIN = 2;
+const CAPACITY_MAX = 99;
+
+function invalidCapacity() {
+  const e = new Error('api.capacity_range');
+  e.status = 400;
+  e.code = 'api.capacity_range';
+  throw e;
+}
+
+/** 席位数：2 表示双人条约，3–99 表示多人条约 */
+function clampCapacity(v) {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n) || n < CAPACITY_MIN || n > CAPACITY_MAX) invalidCapacity();
+  return n;
+}
 
 function apiLang(c) {
   return (
@@ -142,14 +172,19 @@ api.post('/treaties', async (c) => {
   const u = await requireUser(c);
   const body = await c.req.json().catch(() => ({}));
 
-  const optional = (Array.isArray(body.optional) ? body.optional : []).filter((id) =>
-    OPTIONAL_IDS.includes(id),
-  );
+  const lang = apiLang(c);
+  const capacity = clampCapacity(body.capacity);
+  const settings = mergeSettings('{}', body.settings, capacity);
+  const allowedOptional = new Set(optionalFor(lang, capacity).map((x) => x.id));
+  const allowedPenalties = new Set(penaltiesFor(lang, capacity).map((x) => x.id));
+
+  const optional = (Array.isArray(body.optional) ? body.optional : []).filter((id) => allowedOptional.has(id));
   const extra_clauses = cleanLines(body.extra_clauses, 140, 6).map((text) => ({ text }));
 
   const penalties = [];
   for (const p of Array.isArray(body.penalties) ? body.penalties : []) {
-    if (!p || !p.id || !PENALTY_IDS.includes(p.id)) continue;
+    if (!p || !p.id) continue;
+    if (!allowedPenalties.has(p.id)) continue;
     const def = findPenalty('zh-CN', p.id);
     const params = {};
     if (def && def.params && p.params) {
@@ -165,8 +200,7 @@ api.post('/treaties', async (c) => {
   }
   if (!penalties.length) penalties.push({ id: 'p1', params: {} });
 
-  const title = cleanText(body.title, 60) || makeT(apiLang(c))('new.defaultTitle');
-  const capacity = CAPACITIES.includes(Number(body.capacity)) ? Number(body.capacity) : 2;
+  const title = cleanText(body.title, 60) || makeT(lang)('new.defaultTitle');
 
   const { code } = await createTreaty(c.env.DB, {
     title: title || '',
@@ -174,9 +208,9 @@ api.post('/treaties', async (c) => {
     secrecy: ['public', 'internal', 'top'].includes(body.secrecy) ? body.secrecy : 'internal',
     duration: ['forever', 'y1', 'y3', 'until_betrayal', 'custom'].includes(body.duration) ? body.duration : 'forever',
     capacity,
-    join_mode: body.join_mode === 'approval' ? 'approval' : 'link',
+    settings,
     visibility: body.visibility === 'private' ? 'private' : 'public',
-    clauses: CORE_IDS.slice(),
+    clauses: coreIdsFor(capacity),
     optional,
     extra_clauses,
     penalties,
@@ -205,6 +239,8 @@ api.get('/treaties/:code', async (c) => {
       extra_clauses: safeJson(t.extra_clauses, []),
       penalties: safeJson(t.penalties, []),
     },
+    settings: readSettings(t.settings, t.capacity),
+    pair: isPair(t.capacity),
     parties: parties.map((p) => ({
       user_id: p.user_id,
       nickname: p.nickname,
@@ -219,13 +255,25 @@ api.get('/treaties/:code', async (c) => {
 api.post('/treaties/:code/join', async (c) => {
   const u = await requireUser(c);
   const t = await loadTreaty(c, c.req.param('code'));
-  if (!['draft', 'recruiting'].includes(t.status)) bad(c, 'api.join_closed');
-  const existing = await getParty(c.env.DB, t.id, u.id);
-  if (existing && existing.status !== 'exited') bad(c, 'api.already_party');
-  const parties = (await listParties(c.env.DB, t.id)).filter((p) => p.status !== 'exited' && p.status !== 'pending');
-  if (t.capacity > 0 && parties.length >= t.capacity) bad(c, 'api.seats_full');
+  if (t.status === 'ended') bad(c, 'api.treaty_ended');
 
-  const status = t.join_mode === 'approval' ? 'pending' : 'joined';
+  const settings = readSettings(t.settings, t.capacity);
+  const pair = isPair(t.capacity);
+  const sealed = !['draft', 'recruiting'].includes(t.status);
+
+  const existing = await getParty(c.env.DB, t.id, u.id);
+  if (existing && existing.status !== 'exited') bad(c, 'api.already_member');
+
+  const members = (await listParties(c.env.DB, t.id)).filter((p) => p.status !== 'exited' && p.status !== 'pending');
+  if (members.length >= t.capacity) bad(c, pair ? 'api.pair_full' : 'api.seats_full');
+  // 双人条约：席位固定，封存后不再接受任何人
+  if (pair && sealed) bad(c, 'api.pair_full');
+  // 多人条约：封存后是否继续接纳新成员，由该条约自己的设置决定
+  if (!pair && sealed && !settings.openJoin) bad(c, 'api.join_not_open');
+
+  const needVote = !settings.autoApprove;
+  const status = needVote ? 'pending' : 'joined';
+
   if (existing) {
     await c.env.DB.prepare(
       'UPDATE parties SET status = ?, joined_at = ?, exited_at = NULL, optional = ?, penalties = ? WHERE id = ?',
@@ -240,38 +288,79 @@ api.post('/treaties/:code/join', async (c) => {
       .bind(t.id, u.id, status, t.optional, t.penalties, Date.now())
       .run();
   }
-  await logEvent(c.env.DB, t.id, 'joined', u.id, { approval: status === 'pending' });
-  return c.json({ status });
+
+  if (needVote) {
+    await c.env.DB.prepare('DELETE FROM join_votes WHERE treaty_id = ? AND user_id = ?').bind(t.id, u.id).run();
+    await logEvent(c.env.DB, t.id, 'requested', u.id, {});
+  } else {
+    await logEvent(c.env.DB, t.id, 'joined', u.id, {});
+  }
+  return c.json({ status, pair, needVote });
 });
 
-api.post('/treaties/:code/approve', async (c) => {
+/** 现有成员对加入申请表决；全体一致同意后正式加入 */
+api.post('/treaties/:code/vote', async (c) => {
   const u = await requireUser(c);
   const t = await loadTreaty(c, c.req.param('code'));
-  if (t.creator_id !== u.id) bad(c, 'api.only_creator', 403);
   const body = await c.req.json().catch(() => ({}));
-  const p = await getParty(c.env.DB, t.id, Number(body.user_id));
-  if (!p || p.status !== 'pending') bad(c, 'api.no_request');
-  if (body.reject) {
-    await c.env.DB.prepare('DELETE FROM parties WHERE id = ?').bind(p.id).run();
+  const applicantId = Number(body.user_id);
+  const approve = body.approve !== false;
+
+  const me = await getParty(c.env.DB, t.id, u.id);
+  if (!me || me.status !== 'signed') bad(c, 'api.only_member_vote', 403);
+  const applicant = await getParty(c.env.DB, t.id, applicantId);
+  if (!applicant || applicant.status !== 'pending') bad(c, 'api.no_pending');
+
+  await c.env.DB.prepare(
+    'INSERT OR REPLACE INTO join_votes (treaty_id, user_id, voter_id, approve, created_at) VALUES (?, ?, ?, ?, ?)',
+  )
+    .bind(t.id, applicantId, u.id, approve ? 1 : 0, Date.now())
+    .run();
+
+  if (!approve) {
+    await c.env.DB.prepare('DELETE FROM parties WHERE id = ?').bind(applicant.id).run();
+    await c.env.DB.prepare('DELETE FROM join_votes WHERE treaty_id = ? AND user_id = ?').bind(t.id, applicantId).run();
+    await logEvent(c.env.DB, t.id, 'voted', u.id, { approve: false, reason: cleanText(body.reason, 120) }, applicantId);
     return c.json({ ok: true, rejected: true });
   }
-  await c.env.DB.prepare("UPDATE parties SET status = 'joined' WHERE id = ?").bind(p.id).run();
-  return c.json({ ok: true });
+
+  await logEvent(c.env.DB, t.id, 'voted', u.id, { approve: true }, applicantId);
+  const state = await pendingApprovals(c.env.DB, t.id, applicantId);
+  if (state.total > 0 && state.approved >= state.total) {
+    await c.env.DB.prepare("UPDATE parties SET status = 'joined' WHERE id = ?").bind(applicant.id).run();
+    await c.env.DB.prepare('DELETE FROM join_votes WHERE treaty_id = ? AND user_id = ?').bind(t.id, applicantId).run();
+    await logEvent(c.env.DB, t.id, 'joined', applicantId, { byVote: true });
+    return c.json({ ok: true, joined: true });
+  }
+  return c.json({ ok: true, joined: false, approved: state.approved, total: state.total });
+});
+
+/** 发起方调整该条约的设置（可扩展） */
+api.post('/treaties/:code/settings', async (c) => {
+  const u = await requireUser(c);
+  const t = await loadTreaty(c, c.req.param('code'));
+  if (t.creator_id !== u.id) bad(c, 'api.not_creator_settings', 403);
+  if (t.status === 'ended') bad(c, 'api.treaty_ended');
+  const body = await c.req.json().catch(() => ({}));
+  const next = mergeSettings(t.settings, body.settings, t.capacity);
+  await c.env.DB.prepare('UPDATE treaties SET settings = ? WHERE id = ?').bind(JSON.stringify(next), t.id).run();
+  await logEvent(c.env.DB, t.id, 'settings', u.id, { settings: next });
+  return c.json({ ok: true, settings: next });
 });
 
 api.post('/treaties/:code/sign', async (c) => {
   const u = await requireUser(c);
   const t = await loadTreaty(c, c.req.param('code'));
   if (t.status === 'ended') bad(c, 'api.treaty_ended');
-  if (!['draft', 'recruiting'].includes(t.status)) bad(c, 'api.treaty_sealed');
   const p = await getParty(c.env.DB, t.id, u.id);
   if (!p || p.status === 'exited') bad(c, 'api.not_in_parties');
   if (p.status === 'pending') bad(c, 'api.pending_approval');
   if (p.status === 'signed') bad(c, 'api.already_signed');
 
   const body = await c.req.json().catch(() => ({}));
+  const treatyCore = safeJson(t.clauses, []);
   const signedCore = Array.isArray(body.core) ? body.core : [];
-  const missing = CORE_IDS.filter((id) => !signedCore.includes(id));
+  const missing = treatyCore.filter((id) => !signedCore.includes(id));
   if (missing.length) bad(c, 'api.core_unconfirmed', 400, { n: missing.length });
 
   const treatyOptional = safeJson(t.optional, []);
@@ -305,7 +394,7 @@ api.post('/treaties/:code/sign', async (c) => {
   const all = (await listParties(c.env.DB, t.id)).filter((x) => x.status !== 'exited' && x.status !== 'pending');
   const signedCount = all.filter((x) => x.status === 'signed').length;
   let sealed = false;
-  if (t.capacity > 0 && signedCount >= t.capacity) {
+  if (!t.sealed_at && t.capacity > 0 && signedCount >= t.capacity) {
     sealed = true;
     await c.env.DB.prepare("UPDATE treaties SET status = 'active', sealed_at = ? WHERE id = ?").bind(Date.now(), t.id).run();
     await logEvent(c.env.DB, t.id, 'sealed', u.id, {});
