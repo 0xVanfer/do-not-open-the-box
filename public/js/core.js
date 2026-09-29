@@ -1,20 +1,86 @@
-// 全站共享脚本
+// 全站共享脚本：i18n、昼夜切换、请求封装、提示条、全局动作
 const ctxEl = document.getElementById('page-context');
-export const me = ctxEl ? JSON.parse(ctxEl.textContent).user : null;
+export const CTX = ctxEl ? JSON.parse(ctxEl.textContent) : { user: null, lang: 'zh-CN', path: '/', s: {} };
+export const me = CTX.user;
+export const LANG = CTX.lang || 'zh-CN';
+
+const S = CTX.s || {};
+export function tr(key, vars) {
+  let s = S[key] !== undefined ? S[key] : key;
+  if (vars) for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(String(vars[k]));
+  return s;
+}
+
+/* ---------------------------- 昼夜主题 ---------------------------- */
+
+const THEME_KEY = 'bnpt_theme';
+
+export function currentTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+}
+
+export function setTheme(v) {
+  document.documentElement.setAttribute('data-theme', v);
+  try {
+    localStorage.setItem(THEME_KEY, v);
+  } catch {
+    /* 忽略隐私模式下的写入失败 */
+  }
+  syncThemeBtn();
+}
+
+function syncThemeBtn() {
+  const b = document.getElementById('themeBtn');
+  if (b) {
+    const dark = currentTheme() === 'dark';
+    b.setAttribute('aria-pressed', String(dark));
+  }
+}
+
+export function toggleTheme() {
+  setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#themeBtn')) toggleTheme();
+});
+syncThemeBtn();
+
+if (window.matchMedia) {
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const onChange = () => {
+    let stored = null;
+    try {
+      stored = localStorage.getItem(THEME_KEY);
+    } catch {
+      /* noop */
+    }
+    if (!stored) setTheme(mq.matches ? 'dark' : 'light');
+  };
+  if (mq.addEventListener) mq.addEventListener('change', onChange);
+  else if (mq.addListener) mq.addListener(onChange);
+}
 
 /* ---------------------------- 请求封装 ---------------------------- */
+
+let currentLang = LANG;
+
+export function setRequestLang(lang) {
+  currentLang = lang;
+}
 
 export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, {
     method,
-    headers: { 'content-type': 'application/json', 'x-bnpt': '1' },
+    headers: { 'content-type': 'application/json', 'x-bnpt': '1', 'accept-language': currentLang },
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const e = new Error(data.error || '请求失败');
+    const e = new Error(data.error || tr('js.err.failed'));
     e.status = res.status;
+    e.code = data.code;
     throw e;
   }
   return data;
@@ -26,16 +92,11 @@ let bar = null;
 export function toast(msg, kind = 'info') {
   if (!bar) {
     bar = document.createElement('div');
-    bar.style.cssText =
-      'position:fixed;left:50%;bottom:36px;transform:translateX(-50%);z-index:999;padding:11px 22px;' +
-      'border-radius:4px;font-size:14px;font-family:inherit;transition:.25s;opacity:0;pointer-events:none;' +
-      'backdrop-filter:blur(8px);max-width:88vw;text-align:center;line-height:1.5';
+    bar.className = 'toastbar';
     document.body.appendChild(bar);
   }
   bar.textContent = msg;
-  bar.style.background = kind === 'error' ? 'rgba(192,57,43,.94)' : kind === 'ok' ? 'rgba(31,122,94,.94)' : 'rgba(12,20,36,.95)';
-  bar.style.color = kind === 'error' ? '#ffe9e4' : '#ece3d0';
-  bar.style.border = '1px solid ' + (kind === 'error' ? 'rgba(255,180,170,.5)' : 'rgba(201,162,39,.5)');
+  bar.dataset.kind = kind;
   bar.style.opacity = '1';
   bar.style.transform = 'translateX(-50%) translateY(0)';
   clearTimeout(bar._t);
@@ -65,32 +126,33 @@ export async function copy(text) {
 
 /* ---------------------------- 弹层表单 ---------------------------- */
 
-export function modal({ title, desc, fields, submit = '确认' }) {
+export function modal({ title, desc, fields, submit = 'OK', cancel }) {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
-    wrap.style.cssText = 'position:fixed;inset:0;z-index:900;display:flex;align-items:center;justify-content:center;' +
-      'background:rgba(3,5,10,.78);backdrop-filter:blur(6px);padding:20px';
+    wrap.className = 'modalbg';
     const inner = fields
-      .map(
-        (f) =>
-          `<label style="display:block;margin-bottom:15px"><span style="display:block;font-size:13px;color:#8c97ab;margin-bottom:6px">${f.label}</span>` +
-          (f.type === 'textarea'
-            ? `<textarea data-k="${f.key}" rows="3" placeholder="${f.placeholder || ''}" style="width:100%;padding:10px 13px;background:#060b15;color:#e6e2d8;border:1px solid rgba(201,162,39,.25);border-radius:4px;font-family:inherit;font-size:14.5px;resize:vertical">${f.value || ''}</textarea>`
-            : f.type === 'select'
-              ? `<select data-k="${f.key}" style="width:100%;padding:10px 13px;background:#060b15;color:#e6e2d8;border:1px solid rgba(201,162,39,.25);border-radius:4px;font-family:inherit;font-size:14.5px">${f.options
-                  .map((o) => `<option value="${o.value}">${o.label}</option>`)
-                  .join('')}</select>`
-              : `<input data-k="${f.key}" value="${f.value || ''}" placeholder="${f.placeholder || ''}" style="width:100%;padding:10px 13px;background:#060b15;color:#e6e2d8;border:1px solid rgba(201,162,39,.25);border-radius:4px;font-family:inherit;font-size:14.5px">`) +
-          '</label>',
-      )
+      .map((f) => {
+        const label = `<span class="mlabel">${escapeHtml(f.label)}</span>`;
+        if (f.type === 'textarea')
+          return `<label class="mfield">${label}<textarea data-k="${f.key}" rows="3" placeholder="${escapeHtml(
+            f.placeholder || '',
+          )}">${escapeHtml(f.value || '')}</textarea></label>`;
+        if (f.type === 'select')
+          return `<label class="mfield">${label}<select data-k="${f.key}">${f.options
+            .map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`)
+            .join('')}</select></label>`;
+        return `<label class="mfield">${label}<input data-k="${f.key}" value="${escapeHtml(f.value || '')}" placeholder="${escapeHtml(
+          f.placeholder || '',
+        )}"></label>`;
+      })
       .join('');
-    wrap.innerHTML = `<div style="background:linear-gradient(180deg,#111b2e,#0b1220);border:1px solid rgba(201,162,39,.42);border-radius:5px;padding:26px;max-width:460px;width:100%;max-height:88vh;overflow:auto">
-      <h3 style="font-family:'Songti SC',serif;color:#ece3d0;margin:0 0 6px;font-size:19px">${title}</h3>
-      ${desc ? `<p style="color:#8c97ab;font-size:13px;margin:0 0 18px">${desc}</p>` : '<div style="height:12px"></div>'}
+    wrap.innerHTML = `<div class="modalbox">
+      <h3>${escapeHtml(title)}</h3>
+      ${desc ? `<p class="mdesc">${escapeHtml(desc)}</p>` : ''}
       ${inner}
-      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px">
-        <button data-cancel style="padding:9px 18px;border-radius:4px;border:1px solid rgba(201,162,39,.42);background:transparent;color:#ece3d0;cursor:pointer;font-family:inherit;font-size:14px">算了</button>
-        <button data-ok style="padding:9px 18px;border-radius:4px;border:1px solid #e8c868;background:linear-gradient(180deg,#e8c868,#c9a227);color:#1b1405;cursor:pointer;font-family:inherit;font-size:14px;font-weight:600">${submit}</button>
+      <div class="mfoot">
+        <button type="button" data-cancel class="btn ghost">${escapeHtml(cancel || tr('js.ask.cancel'))}</button>
+        <button type="button" data-ok class="btn">${escapeHtml(submit)}</button>
       </div>
     </div>`;
     document.body.appendChild(wrap);
@@ -110,6 +172,10 @@ export function modal({ title, desc, fields, submit = '确认' }) {
   });
 }
 
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 /* ---------------------------- 全局动作 ---------------------------- */
 
 document.addEventListener('click', async (e) => {
@@ -123,104 +189,104 @@ document.addEventListener('click', async (e) => {
       location.href = '/';
     } else if (action === 'copy-link' || action === 'copy-text') {
       const ok = await copy(el.dataset.link || el.dataset.text || '');
-      toast(ok ? '已复制，去贴给对方吧' : '复制失败，请手动选择', ok ? 'ok' : 'error');
+      toast(ok ? tr('js.toast.copied') : tr('js.toast.copyFail'), ok ? 'ok' : 'error');
     } else if (action === 'copy-input') {
       const input = el.parentElement.querySelector('input');
-      const ok = await copy(input.value);
-      toast(ok ? '已复制' : '复制失败', ok ? 'ok' : 'error');
+      const ok = await copy(input ? input.value : '');
+      toast(ok ? tr('js.toast.copiedShort') : tr('js.toast.copyFail'), ok ? 'ok' : 'error');
     } else if (action === 'checkin') {
       const r = await api(`/api/treaties/${code}/checkin`, { method: 'POST', body: {} });
-      toast(`打卡成功，这是第 ${r.checkins} 次无扩散宣言`, 'ok');
+      toast(tr('js.toast.checkin', { n: r.checkins }), 'ok');
       setTimeout(() => location.reload(), 900);
     } else if (action === 'join') {
       const r = await api(`/api/treaties/${code}/join`, { method: 'POST', body: {} });
       if (r.status === 'pending') {
-        toast('申请已送达，等待发起方同意');
+        toast(tr('js.toast.joinPending'));
         setTimeout(() => location.reload(), 1000);
       } else {
         location.href = `/t/${code}/sign`;
       }
     } else if (action === 'seal') {
       await api(`/api/treaties/${code}/seal`, { method: 'POST', body: {} });
-      toast('条约已封存生效', 'ok');
+      toast(tr('js.toast.sealed'), 'ok');
       setTimeout(() => location.reload(), 900);
     } else if (action === 'approve' || action === 'reject') {
       await api(`/api/treaties/${code}/approve`, {
         method: 'POST',
         body: { user_id: Number(el.dataset.uid), reject: action === 'reject' },
       });
-      toast(action === 'approve' ? '已同意加入' : '已驳回', 'ok');
+      toast(tr(action === 'approve' ? 'js.toast.approved' : 'js.toast.rejected'), 'ok');
       setTimeout(() => location.reload(), 800);
     } else if (action === 'exit') {
       const r = await modal({
-        title: '退出条约',
-        desc: '退约不等于翻脸。但条约上会留下记录。',
-        fields: [{ key: 'reason', label: '退约理由（可留空）', placeholder: '例如：我要去远行了' }],
-        submit: '确认退约',
+        title: tr('js.ask.exit.title'),
+        desc: tr('js.ask.exit.desc'),
+        fields: [{ key: 'reason', label: tr('js.ask.exit.reason'), placeholder: tr('js.ask.exit.reason.ph') }],
+        submit: tr('js.ask.exit.submit'),
       });
       if (!r) return;
       await api(`/api/treaties/${code}/exit`, { method: 'POST', body: r });
-      toast('已退出条约');
+      toast(tr('js.toast.exited'));
       setTimeout(() => location.reload(), 900);
     } else if (action === 'charge') {
       const { parties } = await api(`/api/treaties/${code}`);
       const others = parties.filter((p) => p.status === 'signed' && (!me || p.user_id !== me.id));
       if (!others.length) {
-        toast('暂时没有可指控的缔约方', 'error');
+        toast(tr('js.err.noTarget'), 'error');
         return;
       }
       const r = await modal({
-        title: '发起违约指控',
-        desc: '请冷静描述事实。这不会产生任何法律后果，但会在档案里留下记录。',
+        title: tr('js.ask.charge.title'),
+        desc: tr('js.ask.charge.desc'),
         fields: [
           {
             key: 'target_id',
-            label: '指控对象',
+            label: tr('js.ask.charge.target'),
             type: 'select',
             options: others.map((p) => ({ value: String(p.user_id), label: '@' + p.nickname })),
           },
-          { key: 'detail', label: '发生了什么', type: 'textarea', placeholder: '例如：他在饭桌上说出了我的真名，且在场有第五个人' },
-          { key: 'demand', label: '你的诉求', placeholder: '例如：按条约罚则，请一杯奶茶' },
+          { key: 'detail', label: tr('js.ask.charge.detail'), type: 'textarea', placeholder: tr('js.ask.charge.detail.ph') },
+          { key: 'demand', label: tr('js.ask.charge.demand'), placeholder: tr('js.ask.charge.demand.ph') },
         ],
-        submit: '正式提交',
+        submit: tr('js.ask.charge.submit'),
       });
       if (!r) return;
       if (!r.detail) {
-        toast('请描述一下发生了什么', 'error');
+        toast(tr('js.err.needDetail'), 'error');
         return;
       }
       await api(`/api/treaties/${code}/charge`, {
         method: 'POST',
         body: { target_id: Number(r.target_id), detail: r.detail, demand: r.demand },
       });
-      toast('已提交指控，条约进入争议状态');
+      toast(tr('js.toast.charged'));
       setTimeout(() => location.reload(), 1000);
     } else if (action === 'respond') {
       const guilty = el.dataset.guilty === '1';
       const r = await modal({
-        title: guilty ? '承认违约' : '作出申辩',
-        desc: guilty ? '承认之后，条约档案会记下这一笔。愿赌服输。' : '说说当时的情况。对方会看到你的申辩。',
+        title: tr(guilty ? 'js.ask.admit.title' : 'js.ask.defend.title'),
+        desc: tr(guilty ? 'js.ask.admit.desc' : 'js.ask.defend.desc'),
         fields: [
           {
             key: 'reply',
-            label: '你的回应',
+            label: tr('js.ask.respond.label'),
             type: 'textarea',
-            placeholder: guilty ? '例如：是我说的，我认，奶茶明天到。' : '例如：当时在场只有我们两个人。',
+            placeholder: tr(guilty ? 'js.ask.respond.ph.admit' : 'js.ask.respond.ph.defend'),
           },
         ],
-        submit: guilty ? '承认违约' : '提交申辩',
+        submit: tr(guilty ? 'js.ask.admit.submit' : 'js.ask.defend.submit'),
       });
       if (!r) return;
       await api(`/api/treaties/${code}/respond`, {
         method: 'POST',
         body: { event_id: Number(el.dataset.eid), guilty, reply: r.reply },
       });
-      toast(guilty ? '已记录：承认违约' : '申辩已提交');
+      toast(tr(guilty ? 'js.toast.admitted' : 'js.toast.defended'));
       setTimeout(() => location.reload(), 900);
     }
   } catch (err) {
-    toast(err.message || '操作失败', 'error');
+    toast(err.message || tr('js.err.action'), 'error');
   }
 });
 
-window.__bnpt = { api, toast, copy, modal, me };
+window.__bnpt = { api, toast, copy, modal, me, tr, toggleTheme, currentTheme };

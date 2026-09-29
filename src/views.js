@@ -1,7 +1,7 @@
-// 服务端渲染视图
-import { escapeHtml as esc } from './util.js';
-import { cnDate, bjDateTime, bjDate, daysBetween, nickMask } from './util.js';
-import { CORE_CLAUSES, OPTIONAL_CLAUSES, PENALTIES, SECRECY, DURATION, STATUS, textOfClause, penaltyOf } from './clauses.js';
+// 服务端渲染视图（多语言 + 昼夜双主题）
+import { escapeHtml as esc, cnDate, bjDateTime, bjDate, daysBetween, nickMask } from './util.js';
+import { makeT, LOCALES, clientStrings } from './i18n.js';
+import * as K from './clauses.js';
 
 /* ------------------------------ 模板小工具 ------------------------------ */
 
@@ -26,12 +26,13 @@ export function html(strings, ...values) {
   return raw(out);
 }
 
-const h = (...args) => {
-  const r = html(...args);
-  return r.value;
-};
+/** 用印日期：中文用「二〇二六年九月二十九日」，英文用 2026-09-29 */
+export function sealDate(lang, ts) {
+  if (!ts) return '—';
+  return lang === 'en' ? bjDate(ts) : cnDate(ts);
+}
 
-/* ------------------------------ 徽章与图标 ------------------------------ */
+/* ------------------------------ 徽章 ------------------------------ */
 
 export function badgeSVG(size = 120, cls = 'badge') {
   return raw(`
@@ -56,9 +57,22 @@ export function badgeSVG(size = 120, cls = 'badge') {
 
 /* ------------------------------ 布局 ------------------------------ */
 
-export function layout({ title, desc, body, user, active = '', og = null, full = false, script = '' }) {
+const NO_FLASH =
+  "(function(){try{var s=localStorage.getItem('bnpt_theme');var d=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.setAttribute('data-theme',s||(d?'dark':'light'));}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();";
+
+export function layout({ title, desc, body, user, lang = 'zh-CN', active = '', path = '/', og = null, script = '' }) {
+  const t = makeT(lang);
   const bodyHTML = body && body.__raw ? body.value : String(body ?? '');
-  const siteDesc = desc || '盒不扩散条约 · 一份自愿缔结、彼此承诺不向第三方扩散对方个人信息的娱乐性条约。不具法律效力，但很有效果。';
+  const siteDesc = desc || t('site.desc');
+
+  const moon =
+    '<svg class="ico-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  const sun =
+    '<svg class="ico-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const themebtn = `<button class="iconbtn" id="themeBtn" type="button" aria-label="${esc(t('nav.theme'))}" title="${esc(
+    t('nav.theme'),
+  )}">${moon}${sun}</button>`;
+
   const ogTags = og
     ? `<meta property="og:type" content="website">
 <meta property="og:title" content="${esc(og.title)}">
@@ -73,53 +87,70 @@ export function layout({ title, desc, body, user, active = '', og = null, full =
     : '';
 
   const nav = [
-    ['/', '条约大厅', 'home'],
-    ['/law', '条款范本', 'law'],
-    ['/wall', '公示墙', 'wall'],
-    ['/app', '我的档案', 'app'],
+    ['/', 'nav.home', 'home'],
+    ['/law', 'nav.law', 'law'],
+    ['/wall', 'nav.wall', 'wall'],
+    ['/app', 'nav.app', 'app'],
   ]
-    .map(([href, label, key]) => `<a href="${href}" class="navlink${active === key ? ' on' : ''}">${label}</a>`)
+    .map(([href, key, id]) => `<a href="${href}" class="navlink${active === id ? ' on' : ''}">${esc(t(key))}</a>`)
     .join('');
 
+  const next = encodeURIComponent(path);
+  const langSw = LOCALES.map(
+    (l) =>
+      `<a class="langbtn${l.code === lang ? ' on' : ''}" href="/lang/${l.code}?next=${next}" hreflang="${l.code}" title="${esc(
+        l.label,
+      )}">${esc(l.short)}</a>`,
+  ).join('');
+
   const userBox = user
-    ? `<a class="userchip" href="/u/${esc(encodeURIComponent(user.nickname))}"><span class="ua">${esc(user.avatar)}</span>${esc(user.nickname)}</a>
-       <button class="btn ghost sm" data-logout>退出</button>`
-    : `<a class="btn ghost sm" href="/login">登录</a><a class="btn sm" href="/register">缔约</a>`;
+    ? `<a class="userchip" href="/u/${esc(encodeURIComponent(user.nickname))}"><span class="ua">${esc(user.avatar)}</span><span class="un">${esc(
+        user.nickname,
+      )}</span></a>
+       <button class="btn ghost sm" data-action="logout">${esc(t('nav.logout'))}</button>`
+    : `<a class="btn ghost sm" href="/login">${esc(t('nav.login'))}</a><a class="btn sm" href="/register">${esc(t('nav.register'))}</a>`;
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${esc(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(siteDesc)}">
-<meta name="theme-color" content="#05080f">
 <link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="/css/app.css?v=7">
+<link rel="stylesheet" href="/css/app.css?v=8">
+<script>${NO_FLASH}</script>
 ${ogTags}
 </head>
-<body class="${full ? 'full' : ''}">
+<body>
 <div class="papergrain" aria-hidden="true"></div>
 <header class="topbar">
   <a class="brand" href="/">
     ${badgeSVG(34, 'brand-badge')}
-    <span class="brand-txt"><b>盒不扩散条约</b><em>BOX NON-PROLIFERATION TREATY</em></span>
+    <span class="brand-txt"><b>${esc(t('site.name'))}</b><em>${esc(t('site.latin'))}</em></span>
   </a>
   <nav class="nav">${nav}</nav>
-  <div class="userzone">${userBox}</div>
+  <div class="tools">
+    <div class="langsw" role="group" aria-label="${esc(t('nav.lang'))}">${langSw}</div>
+    ${themebtn}
+    <div class="userzone">${userBox}</div>
+  </div>
 </header>
 <main class="wrap">
 ${bodyHTML}
 </main>
 <footer class="foot">
   <div class="foot-line"></div>
-  <p><b>本条约仅供娱乐，不具任何法律效力。</b>它约束不了任何人，但能让你和对方都笑一下。</p>
-  <p class="tiny">盒不扩散条约 · 条约文本可自由取用 · 请勿在现实中用它胁迫他人</p>
+  <p><b>${esc(t('foot.legal'))}</b>${esc(t('foot.note'))}</p>
+  <p class="tiny">${esc(t('foot.tiny'))}</p>
 </footer>
 <script type="application/json" id="page-context">${JSON.stringify({
     user: user ? { id: user.id, nickname: user.nickname, avatar: user.avatar } : null,
+    lang,
+    path,
+    s: clientStrings(lang),
   }).replace(/</g, '\\u003c')}</script>
-<script type="module" src="/js/core.js?v=7"></script>
+<script type="module" src="/js/core.js?v=8"></script>
 ${script}
 </body>
 </html>`;
@@ -127,66 +158,84 @@ ${script}
 
 /* ------------------------------ 小组件 ------------------------------ */
 
-export function statusChip(status) {
-  const s = STATUS[status] || STATUS.draft;
-  return raw(`<span class="chip tone-${s.tone}">${s.label}</span>`);
+export function statusChip(lang, status) {
+  const map = K.statusMap(lang);
+  const s = map[status] || map.draft;
+  return raw(`<span class="chip tone-${s.tone}">${esc(s.label)}</span>`);
 }
 
-export function secrecyChip(secrecy) {
-  const s = SECRECY[secrecy] || SECRECY.internal;
-  return raw(`<span class="chip tone-${s.color}">${s.label}</span>`);
+export function secrecyChip(lang, secrecy) {
+  const map = K.secrecyMap(lang);
+  const s = map[secrecy] || map.internal;
+  const tone = secrecy === 'public' ? 'ok' : secrecy === 'top' ? 'warn' : 'info';
+  return raw(`<span class="chip tone-${tone}">${esc(s.label)}</span>`);
 }
 
-function partyName(p, secrecy) {
-  if (secrecy === 'top' && p.status !== 'signed') return '匿名缔约方';
-  return `@${p.nickname}`;
+function clauseCount(t) {
+  return (t.clauses?.length || 0) + (t.optional?.length || 0) + (t.extra_clauses?.length || 0);
 }
 
-function treatyCard(t, ctx = {}) {
-  const names = (t.parties || []).map((p) => p.nickname);
-  const shown = (t.secrecy === 'top' ? names.map(nickMask) : names).slice(0, 5);
+function partyNames(t) {
+  return (t.parties || []).map((p) => (t.secrecy === 'top' && p.status !== 'signed' ? nickMask(p.nickname) : p.nickname));
+}
+
+function treatyCard(t, lang, ctx = {}) {
+  const T = makeT(lang);
+  const names = partyNames(t).slice(0, 6);
+  const n = t.signedCount ?? t.signed_count ?? 0;
   return raw(`
 <a class="tcard" href="/t/${esc(t.code)}">
   <div class="tcard-top">
     <span class="code">${esc(t.code)}</span>
-    ${statusChip(t.status)}
-    ${secrecyChip(t.secrecy)}
+    ${statusChip(lang, t.status)}
+    ${secrecyChip(lang, t.secrecy)}
   </div>
   <h3>${esc(t.title)}</h3>
   <div class="tcard-meta">
-    <span>缔约方 ${t.signedCount ?? t.signed_count ?? 0}${t.capacity ? ' / ' + t.capacity : ''} 方</span>
+    <span>${esc(T('tc.parties', { n, cap: t.capacity ? ' / ' + t.capacity : '' }))}</span>
     <span class="dot"></span>
-    <span>${esc((t.clauses?.length || 0) + (t.optional?.length || 0) + (t.extra_clauses?.length || 0))} 条约束</span>
+    <span>${esc(T('tc.clauses', { n: clauseCount(t) }))}</span>
     <span class="dot"></span>
-    <span>${esc((t.penalties?.length || 0))} 项惩罚</span>
+    <span>${esc(T('tc.penalties', { n: t.penalties?.length || 0 }))}</span>
   </div>
   <div class="tcard-names">${
-    shown.length ? shown.map((n) => `<em>@${esc(n)}</em>`).join('<i>·</i>') : '<em class="ghost">等待缔约方加入</em>'
+    names.length
+      ? names.map((x) => `<em>@${esc(x)}</em>`).join('<i>·</i>')
+      : `<em class="ghost">${esc(T('tc.waiting'))}</em>`
   }</div>
-  ${ctx.mine ? `<div class="tcard-foot">我的身份：${ctx.role === 'creator' ? '发起方' : '缔约方'} · ${ctx.signed ? '已签署' : '待签署'}</div>` : ''}
+  ${
+    ctx.mine
+      ? `<div class="tcard-foot">${esc(T('tc.role', { role: T(ctx.role === 'creator' ? 'tc.role.creator' : 'tc.role.party') }))} · ${esc(
+          T(ctx.signed ? 'tc.signed' : 'tc.unsigned'),
+        )}</div>`
+      : ''
+  }
 </a>`);
 }
 
 /* ------------------------------ 首页 ------------------------------ */
 
-export function homePage({ user, stats, wall }) {
-  const picked = [CORE_CLAUSES[1], CORE_CLAUSES[2], OPTIONAL_CLAUSES[3], OPTIONAL_CLAUSES[7]];
+export function homePage({ user, stats, wall, lang }) {
+  const T = makeT(lang);
+  const core = K.coreClauses(lang);
+  const opt = K.optionalClauses(lang);
+  const picked = [core[1], core[2], opt[2], opt[7]].filter(Boolean);
   return html`
 <section class="hero">
   <div class="hero-left">
-    <div class="stamp-line"><span class="tag">非 · 法 · 律 · 文 · 件</span></div>
-    <h1>盒不扩散条约</h1>
-    <p class="hero-sub">一份由当事人<b>自愿缔结</b>的字据：在已知晓对方个人信息的前提下，彼此承诺不再向第三方扩散。</p>
-    <p class="hero-note">它没有法律效力。签完之后该扩散还是会扩散——但你至少可以把条约甩到对方脸上。</p>
+    <div class="stamp-line"><span class="tag">${T('home.tag')}</span></div>
+    <h1>${T('site.name')}</h1>
+    <p class="hero-sub">${raw(T('home.sub'))}</p>
+    <p class="hero-note">${T('home.note')}</p>
     <div class="hero-cta">
-      <a class="btn lg" href="${user ? '/app/new' : '/register'}">起草一份条约</a>
-      <a class="btn ghost lg" href="/wall">看看别人签了什么</a>
+      <a class="btn lg" href="${user ? '/app/new' : '/register'}">${T('home.cta1')}</a>
+      <a class="btn ghost lg" href="/wall">${T('home.cta2')}</a>
     </div>
     <div class="stats">
-      <div><b>${stats.treaties}</b><span>已缔结</span></div>
-      <div><b>${stats.signatures}</b><span>累计签署</span></div>
-      <div><b>${stats.users}</b><span>缔约方</span></div>
-      <div><b>${stats.views}</b><span>被围观</span></div>
+      <div><b>${stats.treaties}</b><span>${T('home.stat.treaties')}</span></div>
+      <div><b>${stats.signatures}</b><span>${T('home.stat.signatures')}</span></div>
+      <div><b>${stats.users}</b><span>${T('home.stat.users')}</span></div>
+      <div><b>${stats.views}</b><span>${T('home.stat.views')}</span></div>
     </div>
   </div>
   <div class="hero-right">
@@ -194,32 +243,32 @@ export function homePage({ user, stats, wall }) {
       <div class="cert-inner">
         ${badgeSVG(150, 'cert-badge')}
         <div class="cert-en">PACTUM NON DIFFUNDENDI</div>
-        <div class="cert-names">@你 <i>×</i> @对方</div>
+        <div class="cert-names">${T('home.cert.you')} <i>×</i> ${T('home.cert.other')}</div>
         <div class="cert-line"></div>
-        <div class="cert-meta">共 12 条约束 · 4 项惩罚措施</div>
-        <div class="cert-seal">已 缔 约</div>
+        <div class="cert-meta">${T('tc.clauses', { n: core.length + 6 })} · ${T('tc.penalties', { n: 3 })}</div>
+        <div class="cert-seal">${T('card.seal.done')}</div>
       </div>
     </div>
   </div>
 </section>
 
 <section class="steps">
-  <h2 class="sect-h">缔结流程 · 四步</h2>
+  <h2 class="sect-h">${T('home.steps.title')}</h2>
   <ol class="steplist">
-    <li><i>壹</i><b>起草</b><p>选密级、定期限、勾条款。哪条太狠就别勾，条约由你定。</p></li>
-    <li><i>贰</i><b>邀请</b><p>把链接甩给对方。一个人签不了字据，至少得两方。</p></li>
-    <li><i>叁</i><b>缔约</b><p>各方逐条确认、留下签名。全员签署完毕，条约即刻生效。</p></li>
-    <li><i>肆</i><b>公示</b><p>生成一张缔约卡片，贴到群里昭告天下。这才是重点。</p></li>
+    <li><i>1</i><b>${T('home.step1.t')}</b><p>${T('home.step1.d')}</p></li>
+    <li><i>2</i><b>${T('home.step2.t')}</b><p>${T('home.step2.d')}</p></li>
+    <li><i>3</i><b>${T('home.step3.t')}</b><p>${T('home.step3.d')}</p></li>
+    <li><i>4</i><b>${T('home.step4.t')}</b><p>${T('home.step4.d')}</p></li>
   </ol>
 </section>
 
 <section class="clause-peek">
-  <h2 class="sect-h">条款节选 <a class="more" href="/law">查看全部范本 →</a></h2>
+  <h2 class="sect-h">${T('home.peek.title')} <a class="more" href="/law">${T('home.peek.more')}</a></h2>
   <div class="peek-grid">
     ${picked.map(
       (c) => raw(`
       <div class="peek">
-        <div class="peek-no">${esc(c.no || '附加条款')}</div>
+        <div class="peek-no">${esc(c.no || K.addLabel(lang))}</div>
         <h4>${esc(c.title)}</h4>
         <p>${esc(c.text)}</p>
       </div>`),
@@ -228,197 +277,228 @@ export function homePage({ user, stats, wall }) {
 </section>
 
 <section class="wall-peek">
-  <h2 class="sect-h">近期公示 <a class="more" href="/wall">进入公示墙 →</a></h2>
-  ${wall.length
-    ? html`<div class="tgrid">${wall.slice(0, 6).map((t) => treatyCard(t))}</div>`
-    : html`<div class="empty">公示墙上还空着。第一份条约的位置，给你留着。</div>`}
+  <h2 class="sect-h">${T('home.wall.title')} <a class="more" href="/wall">${T('home.wall.more')}</a></h2>
+  ${
+    wall.length
+      ? html`<div class="tgrid">${wall.slice(0, 6).map((x) => treatyCard(x, lang))}</div>`
+      : html`<div class="empty">${T('home.wall.empty')}</div>`
+  }
 </section>`;
 }
 
 /* ------------------------------ 登录 / 注册 ------------------------------ */
 
-export function authPage({ mode }) {
+export function authPage({ mode, lang }) {
+  const T = makeT(lang);
   const isReg = mode === 'register';
   const avatars = ['🕶️', '🐧', '🦊', '🐳', '🍊', '🌵', '📎', '🧊', '🎩', '🕵️', '🐙', '🍄'];
   return html`
 <section class="auth">
   <div class="auth-aside">
-    <span class="tag">缔约方身份核验</span>
-    <h2>${isReg ? '登记为缔约方' : '核对您的印鉴'}</h2>
+    <span class="tag">${T('auth.tag')}</span>
+    <h2>${isReg ? T('auth.titleReg') : T('auth.titleLogin')}</h2>
     <ul class="aside-list">
-      <li>用户名用于登录，昵称用于在条约上签字——<b>昵称不可重复</b>，先到先得。</li>
-      <li>我们只保存密码的散列值。这个站点很小，但它认真地对待这件事。</li>
-      <li>你填的昵称会出现在每一张缔约卡片上，请慎重。</li>
+      ${[T('auth.li1'), T('auth.li2'), T('auth.li3')].map((li) => raw(`<li>${li}</li>`))}
     </ul>
     ${badgeSVG(110, 'aside-badge')}
   </div>
   <div class="auth-form">
-    <h3>${isReg ? '建立档案' : '欢迎回来'}</h3>
-    <label class="field"><span>用户名</span>
-      <input id="f-username" autocomplete="username" placeholder="字母 / 数字 / 下划线，3-20 位">
+    <h3>${isReg ? T('auth.formReg') : T('auth.formLogin')}</h3>
+    <label class="field"><span>${T('auth.username')}</span>
+      <input id="f-username" autocomplete="username" placeholder="${T('auth.username.ph')}">
     </label>
     ${isReg
-      ? html`<label class="field"><span>昵称 <em class="hint">全局唯一</em></span>
-      <input id="f-nickname" maxlength="16" placeholder="将出现在条约与卡片上">
+      ? html`<label class="field"><span>${T('auth.nickname')} <em class="hint">${T('auth.nickname.hint')}</em></span>
+      <input id="f-nickname" maxlength="16" placeholder="${T('auth.nickname.ph')}">
       <small id="nick-state" class="fieldnote"></small></label>`
       : ''}
-    <label class="field"><span>密码</span>
-      <input id="f-password" type="password" autocomplete="${isReg ? 'new-password' : 'current-password'}" placeholder="至少 6 位">
+    <label class="field"><span>${T('auth.password')}</span>
+      <input id="f-password" type="password" autocomplete="${
+        isReg ? 'new-password' : 'current-password'
+      }" placeholder="${T('auth.password.ph')}">
     </label>
     ${isReg
-      ? html`<div class="field"><span>选择一枚印章头像</span>
-      <div class="avatars">${avatars.map((a, i) => raw(`<button type="button" class="av${i === 0 ? ' on' : ''}" data-av="${a}">${a}</button>`))}</div></div>
-      <label class="field"><span>一句座右铭 <em class="hint">可留空</em></span>
-      <input id="f-motto" maxlength="40" placeholder="例如：我这人嘴很严">
+      ? html`<div class="field"><span>${T('auth.avatar')}</span>
+      <div class="avatars">${avatars.map((a, i) =>
+        raw(`<button type="button" class="av${i === 0 ? ' on' : ''}" data-av="${a}" aria-label="${a}">${a}</button>`),
+      )}</div></div>
+      <label class="field"><span>${T('auth.motto')} <em class="hint">${T('auth.motto.hint')}</em></span>
+      <input id="f-motto" maxlength="40" placeholder="${T('auth.motto.ph')}">
       </label>`
       : ''}
     <div class="err" id="auth-err" hidden></div>
-    <button class="btn lg wide" id="auth-submit">${isReg ? '登记并进入档案库' : '进入档案库'}</button>
-    <p class="switch">
-      ${isReg
-        ? html`已经是缔约方了？<a href="/login">去核对印鉴</a>`
-        : html`还没有档案？<a href="/register">登记为缔约方</a>`}
-    </p>
+    <button class="btn lg wide" id="auth-submit">${isReg ? T('auth.submitReg') : T('auth.submitLogin')}</button>
+    <p class="switch">${isReg ? raw(T('auth.toLogin')) : raw(T('auth.toReg'))}</p>
   </div>
 </section>`;
 }
 
 /* ------------------------------ 我的档案 ------------------------------ */
 
-export function appPage({ user, treaties, stats, invited }) {
+export function appPage({ user, treaties, stats, invited, lang }) {
+  const T = makeT(lang);
   return html`
 <section class="pagehead">
   <div class="profile">
     <span class="avatar">${user.avatar}</span>
     <div>
       <h2>${user.nickname}</h2>
-      <p class="muted">缔约方编号 <span class="code">U-${String(user.id).padStart(4, '0')}</span> · 档案建立于 ${bjDate(user.created_at)}</p>
+      <p class="muted">${T('app.uid')} <span class="code">U-${String(user.id).padStart(4, '0')}</span> · ${T('app.since')} ${bjDate(
+        user.created_at,
+      )}</p>
       ${user.motto ? html`<p class="motto">「${user.motto}」</p>` : ''}
     </div>
   </div>
-  <a class="btn lg" href="/app/new">＋ 起草新条约</a>
+  <a class="btn lg" href="/app/new">${T('app.new')}</a>
 </section>
 
 ${invited.length
   ? html`<section class="invites">
-      <h3 class="sect-h">有人请你签字</h3>
-      <div class="tgrid">${invited.map((t) => raw(treatyCard(t).value))}</div>
+      <h3 class="sect-h">${T('app.invites')}</h3>
+      <div class="tgrid">${invited.map((x) => treatyCard(x, lang))}</div>
     </section>`
   : ''}
 
 <section>
-  <h3 class="sect-h">我的条约 <span class="count">${treaties.length}</span></h3>
-  ${treaties.length
-    ? html`<div class="tgrid">${treaties.map((t) =>
-        treatyCard(t, { mine: true, role: t.role, signed: t.my_status === 'signed' }),
-      )}</div>`
-    : html`<div class="empty">
-        <p>你还没有签过任何条约。</p>
-        <p class="muted">在盒不扩散这件事上，你目前全靠自觉。</p>
-        <a class="btn" href="/app/new">起草第一份</a>
-      </div>`}
+  <h3 class="sect-h">${T('app.mine')} <span class="count">${treaties.length}</span></h3>
+  ${
+    treaties.length
+      ? html`<div class="tgrid">${treaties.map((x) =>
+          treatyCard(x, lang, { mine: true, role: x.role, signed: x.my_status === 'signed' }),
+        )}</div>`
+      : html`<div class="empty">
+        <p>${T('app.empty1')}</p>
+        <p class="muted">${T('app.empty2')}</p>
+        <a class="btn" href="/app/new">${T('app.emptyCta')}</a>
+      </div>`
+  }
 </section>
 
 <section class="mini-stats">
-  <div><b>${stats.treaties}</b><span>全站已缔结</span></div>
-  <div><b>${stats.signatures}</b><span>全站累计签署</span></div>
+  <div><b>${stats.treaties}</b><span>${T('app.statTotal')}</span></div>
+  <div><b>${stats.signatures}</b><span>${T('app.statSign')}</span></div>
 </section>`;
 }
 
 /* ------------------------------ 起草页 ------------------------------ */
 
-export function newPage({ user }) {
+export function newPage({ user, lang }) {
+  const T = makeT(lang);
+  const core = K.coreClauses(lang);
+  const opt = K.optionalClauses(lang);
+  const pens = K.penalties(lang);
+  const addLabel = K.addLabel(lang);
+  const penLabel = K.penLabel(lang);
+  const secr = K.secrecyMap(lang);
+  const dur = K.durationMap(lang);
+  const nw = (n) => K.numWord(lang, n);
+  const caps = [
+    [2, T('new.cap2')],
+    [3, T('new.cap3')],
+    [4, T('new.cap4')],
+    [5, T('new.cap5')],
+    [6, T('new.cap6')],
+    [8, T('new.cap8')],
+    [0, T('new.capAny')],
+  ];
+
   return html`
 <section class="pagehead">
   <div>
-    <h2>起草条约</h2>
-    <p class="muted">所有条款都可以改。太狠的别勾——条约是拿来遵守的，不是拿来吓人的。</p>
+    <h2>${T('new.title')}</h2>
+    <p class="muted">${T('new.sub')}</p>
   </div>
 </section>
 
-<form id="draft-form" class="draft">
+<form id="draft-form" class="draft" data-core="${core.length}">
   <div class="draft-main">
     <fieldset class="card">
-      <legend>壹 · 条约抬头</legend>
-      <label class="field"><span>条约名称</span>
-        <input id="d-title" maxlength="40" placeholder="例如：关于互不扩散之条约">
-        <small class="fieldnote">留空则自动生成一份听起来很正式的名字。</small>
+      <legend>${T('new.legend1')}</legend>
+      <label class="field"><span>${T('new.fieldTitle')}</span>
+        <input id="d-title" maxlength="60" placeholder="${T('new.fieldTitle.ph')}">
+        <small class="fieldnote">${T('new.fieldTitle.note')}</small>
       </label>
       <div class="row3">
-        <label class="field"><span>密级</span>
+        <label class="field"><span>${T('new.secrecy')}</span>
           <select id="d-secrecy">
-            ${Object.entries(SECRECY).map(([k, v]) => raw(`<option value="${k}"${k === 'internal' ? ' selected' : ''}>${v.label} · ${v.desc}</option>`))}
+            ${Object.entries(secr).map(
+              ([k, v]) =>
+                raw(`<option value="${k}"${k === 'internal' ? ' selected' : ''}>${esc(v.label)} · ${esc(v.desc)}</option>`),
+            )}
           </select>
         </label>
-        <label class="field"><span>存续期限</span>
+        <label class="field"><span>${T('new.duration')}</span>
           <select id="d-duration">
-            ${Object.entries(DURATION).map(([k, v]) => raw(`<option value="${k}"${k === 'forever' ? ' selected' : ''}>${v.label}</option>`))}
+            ${Object.entries(dur).map(
+              ([k, v]) => raw(`<option value="${k}"${k === 'forever' ? ' selected' : ''}>${esc(v.label)}</option>`),
+            )}
           </select>
         </label>
-        <label class="field"><span>缔约方数量</span>
+        <label class="field"><span>${T('new.capacity')}</span>
           <select id="d-capacity">
-            <option value="2" selected>2 方（一对一）</option>
-            <option value="3">3 方</option>
-            <option value="4">4 方</option>
-            <option value="5">5 方</option>
-            <option value="0">不限（凑满再封存）</option>
+            ${caps.map(([v, label], i) => raw(`<option value="${v}"${i === 0 ? ' selected' : ''}>${esc(label)}</option>`))}
           </select>
         </label>
       </div>
       <div class="row2">
-        <label class="field"><span>加入方式</span>
+        <label class="field"><span>${T('new.join')}</span>
           <select id="d-join">
-            <option value="link">凭链接即可加入</option>
-            <option value="approval">需发起方同意</option>
+            <option value="link">${T('new.join.link')}</option>
+            <option value="approval">${T('new.join.approval')}</option>
           </select>
         </label>
-        <label class="field"><span>是否公示</span>
+        <label class="field"><span>${T('new.visibility')}</span>
           <select id="d-visibility">
-            <option value="public">可上公示墙（更容易传播）</option>
-            <option value="private">不公示，仅缔约方可见</option>
+            <option value="public">${T('new.vis.public')}</option>
+            <option value="private">${T('new.vis.private')}</option>
           </select>
         </label>
       </div>
     </fieldset>
 
     <fieldset class="card">
-      <legend>贰 · 约束条款</legend>
-      <p class="sect-note">以下为条约基本盘，不可取消。</p>
+      <legend>${T('new.legend2')}</legend>
+      <p class="sect-note">${T('new.core.note')}</p>
       <div class="clause-list locked">
-        ${CORE_CLAUSES.map(
+        ${core.map(
           (c) => raw(`
           <div class="clause on fixed">
-            <div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b><span class="lock">已锁定</span></div>
+            <div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b><span class="lock">${esc(T('new.locked'))}</span></div>
             <p>${esc(c.text)}</p>
+            ${c.text2 ? `<p class="clause-p2">${esc(c.text2)}</p>` : ''}
           </div>`),
         )}
       </div>
-      <p class="sect-note">以下条款请逐条决定是否写入。不勾的，就是没这条。</p>
+      <p class="sect-note">${T('new.opt.note')}</p>
       <div class="clause-list">
-        ${OPTIONAL_CLAUSES.map(
+        ${opt.map(
           (c, i) => raw(`
-          <label class="clause pick${i < 5 ? ' on' : ''}">
+          <label class="clause pick${i < 6 ? ' on' : ''}">
             <div class="clause-h">
-              <b><input type="checkbox" class="opt-clause" value="${c.id}"${i < 5 ? ' checked' : ''}> 附加 ${ChineseNum(i + 1)} · ${esc(c.title)}</b>
+              <b><input type="checkbox" class="opt-clause" value="${c.id}"${i < 6 ? ' checked' : ''}> ${esc(addLabel)} ${esc(
+                nw(i + 1),
+              )} · ${esc(c.title)}</b>
             </div>
             <p>${esc(c.text)}</p>
           </label>`),
         )}
       </div>
-      <label class="field"><span>自填附加条款 <em class="hint">一行一条，可留空</em></span>
-        <textarea id="d-extra-clauses" rows="3" placeholder="例如：允许在过年时向家里报备一句「跟朋友在一起」"></textarea>
+      <label class="field"><span>${T('new.extraClauses')} <em class="hint">${T('new.extraClauses.hint')}</em></span>
+        <textarea id="d-extra-clauses" rows="3" placeholder="${T('new.extraClauses.ph')}"></textarea>
       </label>
     </fieldset>
 
     <fieldset class="card">
-      <legend>叁 · 惩罚措施</legend>
-      <p class="sect-note">违约之后怎么办。请选一些做得到的。</p>
+      <legend>${T('new.legend3')}</legend>
+      <p class="sect-note">${T('new.pen.note')}</p>
       <div class="clause-list">
-        ${PENALTIES.map(
+        ${pens.map(
           (p, i) => raw(`
           <label class="clause pick${i < 3 ? ' on' : ''}">
             <div class="clause-h">
-              <b><input type="checkbox" class="opt-penalty" value="${p.id}"${i < 3 ? ' checked' : ''}> 罚则 ${ChineseNum(i + 1)} · ${esc(p.title)}</b>
+              <b><input type="checkbox" class="opt-penalty" value="${p.id}"${i < 3 ? ' checked' : ''}> ${esc(
+                penLabel,
+              )} ${esc(nw(i + 1))} · ${esc(p.title)}</b>
             </div>
             <p>${esc(p.text)}</p>
             ${
@@ -426,7 +506,9 @@ export function newPage({ user }) {
                 ? `<div class="params">${p.params
                     .map(
                       (pa) =>
-                        `<label><span>${esc(pa.label)}</span><input type="number" data-pid="${p.id}" data-key="${pa.key}" value="${esc(pa.default)}" min="1"></label>`,
+                        `<label><span>${esc(pa.label)}</span><input type="number" data-pid="${p.id}" data-key="${
+                          pa.key
+                        }" value="${esc(pa.default)}" min="1"></label>`,
                     )
                     .join('')}</div>`
                 : ''
@@ -434,33 +516,33 @@ export function newPage({ user }) {
           </label>`),
         )}
       </div>
-      <label class="field"><span>自填惩罚措施 <em class="hint">一行一条，可留空</em></span>
-        <textarea id="d-extra-penalties" rows="3" placeholder="例如：违约方须为对方代购一周的早餐，且不得抱怨"></textarea>
+      <label class="field"><span>${T('new.extraPenalties')} <em class="hint">${T('new.extraClauses.hint')}</em></span>
+        <textarea id="d-extra-penalties" rows="3" placeholder="${T('new.extraPenalties.ph')}"></textarea>
       </label>
     </fieldset>
 
     <fieldset class="card">
-      <legend>肆 · 缔约宣言</legend>
-      <label class="field"><span>写在条约末尾的一句话 <em class="hint">可留空</em></span>
-        <input id="d-pledge" maxlength="80" placeholder="例如：这玩意儿没有法律效力，但我说话算数。">
+      <legend>${T('new.legend4')}</legend>
+      <label class="field"><span>${T('new.pledge')} <em class="hint">${T('new.pledge.hint')}</em></span>
+        <input id="d-pledge" maxlength="80" placeholder="${T('new.pledge.ph')}">
       </label>
       <div class="err" id="draft-err" hidden></div>
-      <button class="btn lg wide" type="submit" id="draft-submit">生成条约草案</button>
+      <button class="btn lg wide" type="submit" id="draft-submit">${T('new.submit')}</button>
     </fieldset>
   </div>
 
   <aside class="draft-side">
     <div class="preview">
-      <div class="preview-label">实时预览</div>
+      <div class="preview-label">${T('new.preview')}</div>
       <div class="cert small">
         <div class="cert-inner">
           ${badgeSVG(96, 'cert-badge')}
           <div class="cert-en">PACTUM NON DIFFUNDENDI</div>
-          <div class="cert-title" id="p-title">关于互不扩散之条约</div>
-          <div class="cert-names">@${user.nickname} <i>×</i> <span class="ghost">等待缔约方</span></div>
+          <div class="cert-title" id="p-title">${T('new.previewDefaultTitle')}</div>
+          <div class="cert-names">@${user.nickname} <i>×</i> <span class="ghost">${T('new.previewWaiting')}</span></div>
           <div class="cert-line"></div>
-          <div class="cert-meta" id="p-meta">共 12 条约束 · 3 项惩罚措施</div>
-          <div class="cert-seal">草 案</div>
+          <div class="cert-meta" id="p-meta"></div>
+          <div class="cert-seal">${T('new.previewDraft')}</div>
         </div>
       </div>
       <ul class="preview-list" id="p-list"></ul>
@@ -469,13 +551,10 @@ export function newPage({ user }) {
 </form>`;
 }
 
-function ChineseNum(n) {
-  return ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四'][n - 1] || String(n);
-}
-
 /* ------------------------------ 条约详情 ------------------------------ */
 
-export function treatyPage({ treaty: t, events, user, myParty, extra }) {
+export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
+  const T = makeT(lang);
   const isParty = !!myParty && myParty.status !== 'exited';
   const canSign = user && isParty && myParty.status !== 'signed' && t.status !== 'ended';
   const canJoin =
@@ -483,85 +562,98 @@ export function treatyPage({ treaty: t, events, user, myParty, extra }) {
   const isCreator = user && t.creator_id === user.id;
 
   const slots = [];
-  for (let i = 0; i < Math.max(t.capacity || t.parties.length, t.parties.length); i++) {
-    slots.push(t.parties[i] || null);
-  }
+  const total = Math.max(t.capacity || t.parties.length, t.parties.length, 2);
+  for (let i = 0; i < total; i++) slots.push(t.parties[i] || null);
+  const openSeats = t.capacity ? Math.max(0, t.capacity - t.signedCount) : 0;
 
-  const sec = SECRECY[t.secrecy] || SECRECY.internal;
-  const dur = DURATION[t.duration] || DURATION.forever;
+  const sec = K.secrecyMap(lang)[t.secrecy] || K.secrecyMap(lang).internal;
+  const dur = K.durationMap(lang)[t.duration] || K.durationMap(lang).forever;
+  const sealKey = ['draft', 'recruiting', 'active', 'disputed', 'ended'].includes(t.status) ? t.status : 'draft';
 
   return html`
 <section class="treaty-head card">
   <div class="th-left">
     <div class="th-tags">
       <span class="code big">${t.code}</span>
-      ${statusChip(t.status)}
-      ${secrecyChip(t.secrecy)}
-      ${t.visibility === 'private' ? raw('<span class="chip tone-muted">未公示</span>') : ''}
+      ${statusChip(lang, t.status)}
+      ${secrecyChip(lang, t.secrecy)}
+      ${t.visibility === 'private' ? raw(`<span class="chip tone-muted">${esc(T('tp.private'))}</span>`) : ''}
     </div>
     <h1 class="t-title">${t.title}</h1>
-    <p class="muted">${sec.desc} · ${dur.label} · 计划 ${t.capacity ? t.capacity + ' 方' : '不限方数'} · 已用印 ${t.signedCount} 次</p>
+    <p class="muted">${T('tp.meta', {
+      secrecy: sec.label,
+      duration: dur.label,
+      capacity: t.capacity ? T('tp.capacityN', { n: t.capacity }) : T('tp.capacityAny'),
+      n: t.signedCount,
+    })}</p>
     <div class="finger">
-      <span>条约指纹</span><code>${extra.fingerprint}</code>
-      <span class="dot"></span><span>围观 ${t.views}</span>
+      <span>${T('tp.finger')}</span><code>${extra.fingerprint}</code>
+      <span class="dot"></span><span>${T('tp.views', { n: t.views })}</span>
+      ${
+        openSeats > 0
+          ? raw(`<span class="dot"></span><span class="chip tone-info">${esc(T('card.label.inviteBig2', { n: openSeats }))}</span>`)
+          : ''
+      }
     </div>
   </div>
   <div class="th-right">
-    <div class="seal-big ${t.status}">${sealText(t.status)}</div>
+    <div class="seal-big ${t.status}">${T('tp.seal.' + sealKey)}</div>
   </div>
 </section>
 
 <section class="card">
-  <h3 class="sect-h">缔约方席位</h3>
+  <h3 class="sect-h">${T('tp.seats')}</h3>
   <div class="seats">
-    ${slots.map(
-      (p, i) => raw(
+    ${slots.map((p) =>
+      raw(
         p
           ? `<div class="seat ${p.status}">
               <span class="s-av">${esc(p.avatar)}</span>
-              <b>${esc(t.secrecy === 'top' && p.status !== 'signed' ? '匿名缔约方' : '@' + p.nickname)}</b>
-              <span class="s-role">${p.role === 'creator' ? '发起方' : '缔约方'}</span>
+              <b>${esc(t.secrecy === 'top' && p.status !== 'signed' ? T('ev.anonymous') : '@' + p.nickname)}</b>
+              <span class="s-role">${esc(p.role === 'creator' ? T('tp.role.creator') : T('tp.role.party'))}</span>
               <span class="s-state">${
                 p.status === 'signed'
-                  ? '已用印 ' + bjDate(p.signed_at)
+                  ? esc(T('tp.state.signed', { date: bjDate(p.signed_at) }))
                   : p.status === 'exited'
-                    ? '已退约'
+                    ? esc(T('tp.state.exited'))
                     : p.status === 'pending'
-                      ? '等待发起方同意'
-                      : '待签署'
+                      ? esc(T('tp.state.pending'))
+                      : esc(T('tp.state.unsigned'))
               }</span>
             </div>`
-          : `<div class="seat empty"><span class="s-av ghost">＋</span><b>空缺席位</b><span class="s-state">等待缔约方</span></div>`,
+          : `<div class="seat empty"><span class="s-av ghost">＋</span><b>${esc(T('tp.seatEmpty'))}</b><span class="s-state">${esc(
+              T('tp.seatWaiting'),
+            )}</span></div>`,
       ),
     )}
   </div>
   ${t.exited.length
-    ? html`<p class="muted tiny">已退约：${t.exited.map((p) => '@' + p.nickname).join('、')}</p>`
+    ? html`<p class="muted tiny">${T('tp.exitedList', { list: t.exited.map((p) => '@' + p.nickname).join(' / ') })}</p>`
     : ''}
 </section>
 
 <section class="card">
-  <h3 class="sect-h">条约正文</h3>
-  <div class="preamble">
-    <p>兹有下列缔约方，基于互信与一点点的偏执，就「不向第三方扩散对方个人信息」一事，自愿达成如下约定：</p>
-  </div>
+  <h3 class="sect-h">${T('tp.body')}</h3>
+  <div class="preamble"><p>${T('tp.preamble')}</p></div>
   <div class="clause-list locked">
     ${t.clauses
-      .map((id) => textOfClause(id))
+      .map((id) => K.findClause(lang, id))
       .filter(Boolean)
       .map(
         (c) => raw(`
         <div class="clause on fixed">
           <div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b></div>
           <p>${esc(c.text)}</p>
+          ${c.text2 ? `<p class="clause-p2">${esc(c.text2)}</p>` : ''}
         </div>`),
       )}
   </div>
-  ${t.optional.length
-    ? html`<h4 class="sub-h">附加条款</h4>
+  ${
+    t.optional.length
+      ? html`<h4 class="sub-h">${T('tp.optional')}</h4>
       <div class="clause-list locked">
         ${t.optional
-          .map((id) => textOfClause(id))
+          .map((id) => K.findClause(lang, id))
           .filter(Boolean)
           .map(
             (c) => raw(`
@@ -571,292 +663,434 @@ export function treatyPage({ treaty: t, events, user, myParty, extra }) {
             </div>`),
           )}
       </div>`
-    : ''}
-  ${t.extra_clauses.length
-    ? html`<h4 class="sub-h">各方自填条款</h4>
+      : ''
+  }
+  ${
+    t.extra_clauses.length
+      ? html`<h4 class="sub-h">${T('tp.extra')}</h4>
       <div class="clause-list locked">
         ${t.extra_clauses.map(
-          (c) => raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(c.title || '自填条款')}</b></div><p>${esc(c.text)}</p></div>`),
+          (c, i) =>
+            raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(T('sign.custom'))} ${i + 1}</b></div><p>${esc(
+              c.text,
+            )}</p></div>`),
         )}
       </div>`
-    : ''}
-  <h4 class="sub-h">惩罚措施</h4>
+      : ''
+  }
+  <h4 class="sub-h">${T('tp.penalties')}</h4>
   <div class="penalty-list">
-    ${t.penalties.length
-      ? t.penalties.map((p) => raw(penaltyHTML(p)))
-      : raw('<p class="muted tiny">未约定惩罚措施。违约方将获得道德谴责一份。</p>')}
+    ${
+      t.penalties.length
+        ? t.penalties.map((p, i) => raw(penaltyHTML(lang, p, i)))
+        : raw(`<p class="muted tiny">${esc(T('tp.noPenalties'))}</p>`)
+    }
   </div>
   ${t.pledge ? html`<blockquote class="pledge">${t.pledge}</blockquote>` : ''}
-  <p class="tiny muted">全体缔约方于 ${cnDate(t.sealed_at)} 完成用印。本条约仅供娱乐，不具法律效力。</p>
+  <p class="tiny muted">${t.sealed_at ? T('tp.sealed', { date: sealDate(lang, t.sealed_at) }) : T('tp.unsealed')}</p>
 </section>
 
-${isParty && myParty.optional.length !== t.optional.length
-  ? html`<section class="card">
-      <h3 class="sect-h">你作出的保留</h3>
-      <p class="muted tiny">你未接受的附加条款如下，对你个人不产生约束力（对方仍然受其约束）。</p>
+${
+  isParty && myParty.optional.length !== t.optional.length
+    ? html`<section class="card">
+      <h3 class="sect-h">${T('tp.reserve.title')}</h3>
+      <p class="muted tiny">${T('tp.reserve.note')}</p>
       <div class="clause-list locked">
         ${t.optional
           .filter((id) => !myParty.optional.includes(id))
-          .map((id) => textOfClause(id))
+          .map((id) => K.findClause(lang, id))
           .filter(Boolean)
-          .map((c) => raw(`<div class="clause reserve"><div class="clause-h"><b>${esc(c.title)}</b><span class="chip tone-warn">保留</span></div><p>${esc(c.text)}</p></div>`))}
+          .map(
+            (c) =>
+              raw(`<div class="clause reserve"><div class="clause-h"><b>${esc(c.title)}</b><span class="chip tone-warn">${esc(
+                T('tp.reserve.chip'),
+              )}</span></div><p>${esc(c.text)}</p></div>`),
+          )}
       </div>
     </section>`
-  : ''}
+    : ''
+}
 
-${extra.canCheckin
-  ? html`<section class="card checkin-card">
+${
+  extra.canCheckin
+    ? html`<section class="card checkin-card">
       <div>
-        <h3 class="sect-h">今日存续打卡</h3>
-        <p class="muted">第 ${extra.daysAlive + 1} 天。打卡一次，代表今天你也没有扩散对方的盒。</p>
+        <h3 class="sect-h">${T('tp.checkin.title')}</h3>
+        <p class="muted">${T('tp.checkin.note', { n: extra.daysAlive + 1 })}</p>
       </div>
-      <button class="btn lg" data-action="checkin" data-code="${t.code}">今日无扩散 · 打卡</button>
+      <button class="btn lg" data-action="checkin" data-code="${t.code}">${T('tp.checkin.btn')}</button>
     </section>`
-  : ''}
+    : ''
+}
 
-${extra.charges && extra.charges.length
-  ? html`<section class="card">
-      <h3 class="sect-h">有待你回应的指控</h3>
+${
+  extra.charges && extra.charges.length
+    ? html`<section class="card">
+      <h3 class="sect-h">${T('tp.charges.title')}</h3>
       ${extra.charges.map(
         (ev) => raw(`
-        <div class="penalty" style="margin-bottom:12px">
-          <div class="clause-h"><b>@${esc(ev.actor_nick || '某方')} 指控你违约</b><span class="chip tone-danger">待回应</span></div>
+        <div class="penalty charge-item">
+          <div class="clause-h"><b>${esc(
+            T('tp.charges.by', { nick: '@' + (ev.actor_nick || T('ev.someone')) }),
+          )}</b><span class="chip tone-danger">${esc(T('tp.charges.chip'))}</span></div>
           <p>${esc(ev.detail)}</p>
-          ${ev.demand ? `<p class="p-params">诉求：${esc(ev.demand)}</p>` : ''}
-          <div class="action-row" style="margin-top:14px">
-            <button class="btn" data-action="respond" data-code="${t.code}" data-eid="${ev.id}" data-guilty="1">承认违约</button>
-            <button class="btn ghost" data-action="respond" data-code="${t.code}" data-eid="${ev.id}" data-guilty="0">作出申辩</button>
+          ${ev.demand ? `<p class="p-params">${esc(T('tp.charges.demand', { text: ev.demand }))}</p>` : ''}
+          <div class="action-row">
+            <button class="btn" data-action="respond" data-code="${t.code}" data-eid="${ev.id}" data-guilty="1">${T(
+              'tp.charges.admit',
+            )}</button>
+            <button class="btn ghost" data-action="respond" data-code="${t.code}" data-eid="${ev.id}" data-guilty="0">${T(
+              'tp.charges.defend',
+            )}</button>
           </div>
         </div>`),
       )}
     </section>`
-  : ''}
+    : ''
+}
 
 <section class="card">
-  <h3 class="sect-h">档案时间轴</h3>
-  <ol class="timeline">
-    ${events.map((e) => raw(eventHTML(e)))}
-  </ol>
+  <h3 class="sect-h">${T('tp.timeline')}</h3>
+  <ol class="timeline">${events.map((e) => raw(eventHTML(lang, e)))}</ol>
 </section>
 
 <section class="treaty-actions card">
-  <h3 class="sect-h">可用动作</h3>
+  <h3 class="sect-h">${T('tp.actions')}</h3>
   <div class="action-row">
-    ${canSign ? raw(`<a class="btn lg" href="/t/${t.code}/sign">进入签署仪式</a>`) : ''}
-    ${canJoin ? raw(`<button class="btn lg" data-action="join" data-code="${t.code}">加入缔约</button>`) : ''}
-    ${isCreator && extra.pending && extra.pending.length
-      ? raw(
-          extra.pending
-            .map(
-              (p) =>
-                `<button class="btn lg" data-action="approve" data-code="${t.code}" data-uid="${p.user_id}">同意 @${esc(p.nickname)} 加入</button>` +
-                `<button class="btn ghost" data-action="reject" data-code="${t.code}" data-uid="${p.user_id}">驳回</button>`,
-            )
-            .join(''),
-        )
-      : ''}
-    ${isCreator && t.status === 'recruiting' && t.signedCount >= 2 ? raw(`<button class="btn lg" data-action="seal" data-code="${t.code}">封存 · 宣布生效</button>`) : ''}
-    ${isParty ? raw(`<a class="btn" href="/t/${t.code}/card">卡片工坊</a>`) : ''}
-    ${isParty ? raw(`<button class="btn" data-action="copy-link" data-link="${extra.url}">复制邀请链接</button>`) : ''}
-    ${isParty && t.status !== 'ended' && t.parties.length > 1 ? raw(`<button class="btn danger" data-action="charge" data-code="${t.code}">发起违约指控</button>`) : ''}
-    ${isParty && t.status !== 'ended' ? raw(`<button class="btn danger ghost" data-action="exit" data-code="${t.code}">退出条约</button>`) : ''}
-    ${!user ? raw(`<a class="btn lg" href="/login?next=${encodeURIComponent('/t/' + t.code)}">登录以签署</a>`) : ''}
+    ${canSign ? raw(`<a class="btn lg" href="/t/${t.code}/sign">${esc(T('tp.act.sign'))}</a>`) : ''}
+    ${canJoin ? raw(`<button class="btn lg" data-action="join" data-code="${t.code}">${esc(T('tp.act.join'))}</button>`) : ''}
+    ${
+      isCreator && extra.pending && extra.pending.length
+        ? raw(
+            extra.pending
+              .map(
+                (p) =>
+                  `<button class="btn lg" data-action="approve" data-code="${t.code}" data-uid="${p.user_id}">${esc(
+                    T('tp.act.approve', { nick: '@' + p.nickname }),
+                  )}</button>` +
+                  `<button class="btn ghost" data-action="reject" data-code="${t.code}" data-uid="${p.user_id}">${esc(
+                    T('tp.act.reject'),
+                  )}</button>`,
+              )
+              .join(''),
+          )
+        : ''
+    }
+    ${
+      isCreator && t.status === 'recruiting' && t.signedCount >= 2
+        ? raw(`<button class="btn lg" data-action="seal" data-code="${t.code}">${esc(T('tp.act.seal'))}</button>`)
+        : ''
+    }
+    ${isParty ? raw(`<a class="btn" href="/t/${t.code}/card">${esc(T('tp.act.card'))}</a>`) : ''}
+    ${isParty ? raw(`<button class="btn" data-action="copy-link" data-link="${extra.url}">${esc(T('tp.act.copyLink'))}</button>`) : ''}
+    ${
+      isParty && t.status !== 'ended' && t.parties.length > 1
+        ? raw(`<button class="btn danger" data-action="charge" data-code="${t.code}">${esc(T('tp.act.charge'))}</button>`)
+        : ''
+    }
+    ${
+      isParty && t.status !== 'ended'
+        ? raw(`<button class="btn danger ghost" data-action="exit" data-code="${t.code}">${esc(T('tp.act.exit'))}</button>`)
+        : ''
+    }
+    ${!user ? raw(`<a class="btn lg" href="/login?next=${encodeURIComponent('/t/' + t.code)}">${esc(T('tp.act.login'))}</a>`) : ''}
   </div>
-  <p class="tiny muted">分享文案：<span class="sharetext" id="share-text">${extra.shareText}</span>
-    <button class="btn ghost sm" data-action="copy-text" data-text="${extra.shareText}">复制</button>
-  </p>
+  <div class="sharebox">
+    <span class="tiny muted">${T('tp.share')}</span>
+    <span class="sharetext" id="share-text">${extra.shareText}</span>
+    <button class="btn ghost sm" data-action="copy-text" data-text="${extra.shareText}">${T('tp.copy')}</button>
+    <div class="copyrow"><input id="invite-url" readonly value="${extra.url}"><button class="btn ghost sm" data-action="copy-input">${T(
+      'tp.copy',
+    )}</button></div>
+  </div>
 </section>`;
 }
 
-function sealText(status) {
-  return { draft: '草 案', recruiting: '招 募 中', active: '已 生 效', disputed: '争 议 中', ended: '已 终 止' }[status] || '草 案';
-}
-
-function penaltyHTML(p) {
+function penaltyHTML(lang, p, i = 0) {
+  const T = makeT(lang);
   if (p.custom) {
-    return `<div class="penalty custom"><div class="clause-h"><b>${esc(p.title || '自填罚则')}</b><span class="chip tone-muted">自填</span></div><p>${esc(p.text)}</p></div>`;
+    return `<div class="penalty custom"><div class="clause-h"><b>${esc(T('sign.custom'))} ${i + 1}</b><span class="chip tone-muted">${esc(
+      T('sign.custom'),
+    )}</span></div><p>${esc(p.text)}</p></div>`;
   }
-  const def = penaltyOf(p.id);
+  const def = K.findPenalty(lang, p.id);
   if (!def) return '';
-  const params = p.params && Object.keys(p.params).length
-    ? `<span class="p-params">（${Object.entries(p.params)
-        .map(([k, v]) => `${k === 'amount' ? '金额' : k}：${esc(v)}`)
-        .join('，')}）</span>`
-    : '';
+  const params =
+    p.params && Object.keys(p.params).length
+      ? `<span class="p-params">（${Object.values(p.params)
+          .map((v) => esc(v))
+          .join(' / ')}）</span>`
+      : '';
   return `<div class="penalty"><div class="clause-h"><b>${esc(def.title)}</b></div><p>${esc(def.text)}${params}</p></div>`;
 }
 
-const EVENT_TEXT = {
-  created: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 起草了本条约`,
-  joined: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 加入缔约`,
-  signed: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 完成用印`,
-  sealed: () => '全体缔约方用印完毕，条约正式生效',
-  checkin: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 完成一次存续打卡`,
-  charge: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 对 @${e.target_nick} 发起违约指控`,
-  respond: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 作出回应`,
-  exit: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 退出条约`,
-  ended: () => '条约终止',
-  card: (e) => `${e.actor_nick ? '@' + e.actor_nick : '某方'} 制作了分享卡片`,
+const EVENT_KEY = {
+  created: 'ev.created',
+  joined: 'ev.joined',
+  signed: 'ev.signed',
+  sealed: 'ev.sealed',
+  checkin: 'ev.checkin',
+  charge: 'ev.charge',
+  respond: 'ev.respond',
+  exit: 'ev.exit',
+  ended: 'ev.ended',
+  card: 'ev.card',
 };
 
-function eventHTML(e) {
-  const fn = EVENT_TEXT[e.type] || (() => e.type);
-  const payload = (() => {
-    try {
-      return JSON.parse(e.payload || '{}');
-    } catch {
-      return {};
-    }
-  })();
+function eventHTML(lang, e) {
+  const T = makeT(lang);
+  let payload = {};
+  try {
+    payload = JSON.parse(e.payload || '{}');
+  } catch {
+    payload = {};
+  }
+  const who = e.actor_nick ? '@' + e.actor_nick : T('ev.someone');
+  const key = EVENT_KEY[e.type];
+  const text = key ? T(key, { nick: who, target: '@' + (e.target_nick || T('ev.someone')) }) : e.type;
   const detail = payload.detail || payload.reason || payload.reply || '';
   return `<li class="ev ev-${e.type}">
     <span class="ev-dot"></span>
-    <div><div class="ev-txt">${esc(fn(e))}</div>
-    ${detail ? `<div class="ev-detail">${esc(detail)}</div>` : ''}
-    ${payload.demand ? `<div class="ev-detail">诉求：${esc(payload.demand)}</div>` : ''}
-    <div class="ev-time">${bjDateTime(e.created_at)}</div></div>
+    <div class="ev-body">
+      <div class="ev-txt">${esc(text)}</div>
+      ${detail ? `<div class="ev-detail">${esc(detail)}</div>` : ''}
+      ${payload.demand ? `<div class="ev-detail">${esc(T('tp.charges.demand', { text: payload.demand }))}</div>` : ''}
+      <div class="ev-time">${bjDateTime(e.created_at)}</div>
+    </div>
   </li>`;
 }
 
 /* ------------------------------ 签署仪式 ------------------------------ */
 
-export function signPage({ treaty: t, user, myParty }) {
+export function signPage({ treaty: t, user, lang }) {
+  const T = makeT(lang);
+  const core = K.coreClauses(lang);
+  const pens = t.penalties.map((p) => (p.custom ? p : { ...p, def: K.findPenalty(lang, p.id) })).filter((p) => p.custom || p.def);
   return html`
 <section class="sign-head">
-  <div class="stamp-line"><span class="tag">签 署 仪 式</span></div>
+  <div class="stamp-line"><span class="tag">${T('sign.tag')}</span></div>
   <h1>${t.title}</h1>
-  <p class="muted">条约编号 <span class="code">${t.code}</span> · 签署人 <b>@${user.nickname}</b></p>
-  <p class="sign-tip">以下每一条都请你亲手确认。确认完了，才是签字。</p>
+  <p class="muted">${T('sign.code')} <span class="code">${t.code}</span> · ${T('sign.signer')} <b>@${user.nickname}</b></p>
+  <p class="sign-tip">${T('sign.tip')}</p>
 </section>
 
 <form id="sign-form" data-code="${t.code}">
   <fieldset class="card">
-    <legend>第一部分 · 基本约束</legend>
-    <p class="sect-note">逐条点击表示你已阅读并接受。</p>
+    <legend>${T('sign.legend1')}</legend>
+    <p class="sect-note">${T('sign.legend1.note')}</p>
     <div class="clause-list">
-      ${CORE_CLAUSES.map(
+      ${core.map(
         (c) => raw(`
         <label class="clause pick sign-clause">
           <div class="clause-h">
             <b><input type="checkbox" class="sign-core" value="${c.id}"> ${esc(c.no)} · ${esc(c.title)}</b>
           </div>
           <p>${esc(c.text)}</p>
+          ${c.text2 ? `<p class="clause-p2">${esc(c.text2)}</p>` : ''}
         </label>`),
       )}
     </div>
-    <button type="button" class="btn ghost sm" id="check-all">一键全部确认</button>
+    <button type="button" class="btn ghost sm" id="check-all">${T('sign.checkAll')}</button>
   </fieldset>
 
   <fieldset class="card">
-    <legend>第二部分 · 附加条款</legend>
-    <p class="sect-note">取消勾选即为「保留」——这一条不约束你，但仍然约束对方。</p>
+    <legend>${T('sign.legend2')}</legend>
+    <p class="sect-note">${T('sign.legend2.note')}</p>
     <div class="clause-list">
-      ${t.optional.map((id) => textOfClause(id)).filter(Boolean).map(
-        (c) => raw(`
+      ${t.optional
+        .map((id) => K.findClause(lang, id))
+        .filter(Boolean)
+        .map(
+          (c) => raw(`
         <label class="clause pick on">
           <div class="clause-h"><b><input type="checkbox" class="sign-opt" value="${c.id}" checked> ${esc(c.title)}</b></div>
           <p>${esc(c.text)}</p>
         </label>`),
-      )}
+        )}
     </div>
-    ${t.extra_clauses.length
-      ? html`<h4 class="sub-h">发起方自填条款</h4>
+    ${
+      t.extra_clauses.length
+        ? html`<h4 class="sub-h">${T('sign.extra')}</h4>
         <div class="clause-list locked">
           ${t.extra_clauses.map(
-            (c) => raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(c.title || '自填条款')}</b></div><p>${esc(c.text)}</p></div>`),
+            (c, i) =>
+              raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(T('sign.custom'))} ${i + 1}</b></div><p>${esc(
+                c.text,
+              )}</p></div>`),
           )}
         </div>`
-      : ''}
-    <label class="field"><span>我再加一条 <em class="hint">可留空</em></span>
-      <textarea id="s-extra" rows="2" placeholder="一行一条，将作为你的个人附加条款写入条约"></textarea>
+        : ''
+    }
+    <label class="field"><span>${T('sign.myExtra')} <em class="hint">${T('sign.myExtra.hint')}</em></span>
+      <textarea id="s-extra" rows="2" placeholder="${T('sign.myExtra.ph')}"></textarea>
     </label>
   </fieldset>
 
   <fieldset class="card">
-    <legend>第三部分 · 我愿承担的罚则</legend>
-    <p class="sect-note">违约之后，我愿意按下列方式补偿。</p>
+    <legend>${T('sign.legend3')}</legend>
+    <p class="sect-note">${T('sign.legend3.note')}</p>
     <div class="clause-list">
-      ${t.penalties.map((p) => raw(penaltyPick(p)))}
+      ${pens.map((p, i) => raw(penaltyPick(lang, p, i)))}
     </div>
-    <label class="field"><span>我也加一个罚则 <em class="hint">可留空</em></span>
-      <textarea id="s-penalty" rows="2" placeholder="一行一条"></textarea>
+    <label class="field"><span>${T('sign.myPenalty')} <em class="hint">${T('sign.myExtra.hint')}</em></span>
+      <textarea id="s-penalty" rows="2" placeholder="${T('sign.myPenalty.ph')}"></textarea>
     </label>
   </fieldset>
 
   <fieldset class="card">
-    <legend>第四部分 · 用印</legend>
-    <label class="field"><span>我的声明保留 <em class="hint">可留空，将公示在条约上</em></span>
-      <input id="s-reservation" maxlength="60" placeholder="例如：对附加条款第三条作出保留">
+    <legend>${T('sign.legend4')}</legend>
+    <label class="field"><span>${T('sign.reservation')} <em class="hint">${T('sign.reservation.hint')}</em></span>
+      <input id="s-reservation" maxlength="60" placeholder="${T('sign.reservation.ph')}">
     </label>
-    <label class="field"><span>签名</span>
+    <label class="field"><span>${T('sign.signature')}</span>
       <input id="s-signature" maxlength="20" value="${user.nickname}">
     </label>
-    <label class="field"><span>签字时说一句话 <em class="hint">可留空</em></span>
-      <input id="s-line" maxlength="50" placeholder="例如：我嘴很严，但不保证我记性差">
+    <label class="field"><span>${T('sign.line')} <em class="hint">${T('sign.line.hint')}</em></span>
+      <input id="s-line" maxlength="50" placeholder="${T('sign.line.ph')}">
     </label>
     <div class="err" id="sign-err" hidden></div>
-    <button class="btn lg wide" type="submit" id="sign-submit">确 认 缔 结</button>
-    <p class="tiny muted center">点击即表示：你自愿加入这份娱乐性条约，且知道它没有法律效力。</p>
+    <button class="btn lg wide" type="submit" id="sign-submit">${T('sign.submit')}</button>
+    <p class="tiny muted center">${T('sign.footnote')}</p>
   </fieldset>
 </form>`;
 }
 
-function penaltyPick(p) {
+function penaltyPick(lang, p, i = 0) {
+  const T = makeT(lang);
   if (p.custom) {
-    return `<label class="clause pick on"><div class="clause-h"><b><input type="checkbox" class="sign-pen" value="${esc(p.id)}" checked> ${esc(p.title || '自填罚则')}</b><span class="chip tone-muted">自填</span></div><p>${esc(p.text)}</p></label>`;
+    return `<label class="clause pick on"><div class="clause-h"><b><input type="checkbox" class="sign-pen" value="${esc(
+      p.id,
+    )}" checked> ${esc(T('sign.custom'))} ${i + 1}</b><span class="chip tone-muted">${esc(
+      T('sign.custom'),
+    )}</span></div><p>${esc(p.text)}</p></label>`;
   }
-  const def = penaltyOf(p.id);
-  if (!def) return '';
-  const solved = def.text.replace(/\{金额\}/g, (p.params && p.params.amount) || '约定');
-  return `<label class="clause pick on"><div class="clause-h"><b><input type="checkbox" class="sign-pen" value="${esc(p.id)}" checked> ${esc(def.title)}</b></div><p>${esc(solved)}</p></label>`;
+  if (!p.def) return '';
+  const amount = p.params && p.params.amount ? `（${esc(p.params.amount)}）` : '';
+  return `<label class="clause pick on"><div class="clause-h"><b><input type="checkbox" class="sign-pen" value="${esc(
+    p.id,
+  )}" checked> ${esc(p.def.title)}</b></div><p>${esc(p.def.text)}${amount}</p></label>`;
 }
 
 /* ------------------------------ 卡片工坊 ------------------------------ */
 
-export function cardPage({ treaty: t, user }) {
+const CARD_LABEL_KEYS = [
+  'card.seal.done',
+  'card.seal.wait',
+  'card.seal.case',
+  'card.seal.ring',
+  'card.seal.ring.case',
+  'card.label.alivePre',
+  'card.label.aliveUnit',
+  'card.label.aliveSub',
+  'card.label.inviteDate',
+  'card.label.inviteBig',
+  'card.label.inviteBig2',
+  'card.label.sealedDate',
+  'card.label.partiesCount',
+  'card.label.statClauses',
+  'card.label.statPenalties',
+  'card.label.statSecrecy',
+  'card.label.scan',
+  'card.label.legal',
+  'card.label.madeAt',
+  'card.label.wanted',
+  'card.label.violate',
+  'card.label.bounty',
+  'card.label.filedAt',
+  'card.label.scanWanted',
+  'card.label.emptySeat',
+  'card.wanted.crime.default',
+  'card.wanted.bounty.default',
+  'new.previewWaiting',
+  'share.caption.sealed',
+  'share.caption.open',
+  'share.caption.alive',
+  'share.caption.wanted',
+];
+
+const CARD_JS_KEYS = [
+  'js.card.filename',
+  'js.card.uploaded',
+  'js.card.uploading',
+  'js.card.downloaded',
+  'js.err.upload',
+  'js.toast.copied',
+  'js.toast.copyFail',
+  'js.err.failed',
+];
+
+export function cardPage({ treaty: t, user, lang }) {
+  const T = makeT(lang);
+  const kinds = ['treaty', 'alive', 'invite', 'wanted'];
+  const openSeats = t.capacity ? Math.max(0, t.capacity - t.signedCount) : 0;
+  const labels = {};
+  for (const k of CARD_LABEL_KEYS) labels[k] = T(k);
+
+  const cardData = {
+    code: t.code,
+    lang,
+    title: t.title,
+    secrecy: (K.secrecyMap(lang)[t.secrecy] || K.secrecyMap(lang).internal).label,
+    parties: t.parties.map((p) => ({ nickname: p.nickname, avatar: p.avatar, role: p.role })),
+    clauseCount: clauseCount(t),
+    penaltyCount: t.penalties.length,
+    sealedAt: t.sealed_at || t.created_at,
+    daysAlive: daysBetween(t.sealed_at || t.created_at, Date.now()),
+    status: t.status,
+    capacity: t.capacity,
+    signedCount: t.signedCount,
+    openSeats,
+    fingerprint: t.fp || '',
+    labels,
+    js: Object.fromEntries(CARD_JS_KEYS.map((k) => [k.slice(3), T(k)])),
+  };
+
   return html`
 <section class="pagehead">
   <div>
-    <h2>卡片工坊</h2>
-    <p class="muted">挑一个版式，生成一张图，甩进群里。传播才是这份条约存在的意义。</p>
+    <h2>${T('card.title')}</h2>
+    <p class="muted">${T('card.sub')}</p>
   </div>
-  <a class="btn ghost" href="/t/${t.code}">← 回到条约</a>
+  <a class="btn ghost" href="/t/${t.code}">${T('card.back')}</a>
 </section>
 
 <div class="workshop">
   <aside class="ws-side">
     <div class="card">
-      <h4>选择卡片类型</h4>
+      <h4>${T('card.pick')}</h4>
       <div class="kind-picker" id="kind-picker">
-        <button class="kind on" data-kind="treaty">缔约纪念卡</button>
-        <button class="kind" data-kind="alive">存续打卡卡</button>
-        <button class="kind" data-kind="invite">围观邀请卡</button>
-        <button class="kind" data-kind="wanted">违约通缉令</button>
+        ${kinds.map(
+          (k, i) => raw(`<button type="button" class="kind${i === 0 ? ' on' : ''}" data-kind="${k}">${esc(T('card.kind.' + k))}</button>`),
+        )}
       </div>
-      <p class="tiny muted" id="kind-desc">纪念这份字据被签下的那一刻。</p>
+      <p class="tiny muted" id="kind-desc">${T('card.kindDesc.treaty')}</p>
+      <script type="application/json" id="kind-descs">${raw(
+        JSON.stringify(Object.fromEntries(kinds.map((k) => [k, T('card.kindDesc.' + k)]))).replace(/</g, '\\u003c'),
+      )}</script>
     </div>
     <div class="card">
-      <h4>卡片上的内容</h4>
+      <h4>${T('card.content')}</h4>
       <ul class="kv">
-        <li><span>条约编号</span><b>${t.code}</b></li>
-        <li><span>缔约方</span><b>${t.parties.map((p) => '@' + p.nickname).join(' × ')}</b></li>
-        <li><span>约束条款</span><b>${t.clauses.length + t.optional.length + t.extra_clauses.length} 条</b></li>
-        <li><span>惩罚措施</span><b>${t.penalties.length} 项</b></li>
-        <li><span>存续天数</span><b>${daysBetween(t.sealed_at, Date.now())} 天</b></li>
+        <li><span>${T('card.kv.code')}</span><b>${t.code}</b></li>
+        <li><span>${T('card.kv.parties')}</span><b>${t.parties.map((p) => '@' + p.nickname).join(' × ')}</b></li>
+        <li><span>${T('card.kv.clauses')}</span><b>${clauseCount(t)}</b></li>
+        <li><span>${T('card.kv.penalties')}</span><b>${t.penalties.length}</b></li>
+        <li><span>${T('card.kv.seats')}</span><b>${t.signedCount}${t.capacity ? ' / ' + t.capacity : ''}</b></li>
+        <li><span>${T('card.kv.days')}</span><b>${daysBetween(t.sealed_at, Date.now())}</b></li>
       </ul>
     </div>
-    <div class="card">
-      <h4>通缉令用</h4>
-      <label class="field"><span>被通缉方</span>
+    <div class="card" id="wanted-box">
+      <h4>${T('card.wanted')}</h4>
+      <label class="field"><span>${T('card.wanted.target')}</span>
         <select id="wanted-target">
           ${t.parties.map((p) => raw(`<option value="${esc(p.nickname)}">@${esc(p.nickname)}</option>`))}
         </select>
       </label>
-      <label class="field"><span>罪名</span>
-        <input id="wanted-crime" maxlength="30" value="涉嫌违反《盒不扩散条约》">
+      <label class="field"><span>${T('card.wanted.crime')}</span>
+        <input id="wanted-crime" maxlength="30" value="${T('card.wanted.crime.default')}">
       </label>
-      <label class="field"><span>悬赏</span>
-        <input id="wanted-bounty" maxlength="20" value="奶茶 × 3">
+      <label class="field"><span>${T('card.wanted.bounty')}</span>
+        <input id="wanted-bounty" maxlength="20" value="${T('card.wanted.bounty.default')}">
       </label>
     </div>
   </aside>
@@ -864,165 +1098,190 @@ export function cardPage({ treaty: t, user }) {
   <div class="ws-main">
     <div class="canvas-wrap">
       <canvas id="card-canvas" width="1080" height="1350"></canvas>
-      <div class="canvas-hint" id="canvas-hint">正在绘制…</div>
+      <div class="canvas-hint" id="canvas-hint">${T('card.drawing')}</div>
     </div>
     <div class="ws-actions">
-      <button class="btn lg" id="btn-publish">上传为分享图</button>
-      <button class="btn" id="btn-download">下载 PNG</button>
-      <button class="btn ghost" id="btn-copy-text">复制分享文案</button>
+      <button class="btn lg" id="btn-publish">${T('card.publish')}</button>
+      <button class="btn" id="btn-download">${T('card.download')}</button>
+      <button class="btn ghost" id="btn-copy-text">${T('card.copyText')}</button>
     </div>
     <div class="card" id="publish-result" hidden>
-      <h4>分享链接已生成</h4>
-      <p class="tiny muted">别人点开这个链接，会看到带封面的条约摘要页。贴到微信、QQ、群聊都可以。</p>
-      <div class="copyrow"><input id="share-url" readonly><button class="btn sm" data-action="copy-input">复制</button></div>
-      <p class="tiny muted">分享文案：</p>
-      <div class="copyrow"><input id="share-copy" readonly><button class="btn sm" data-action="copy-input">复制</button></div>
+      <h4>${T('card.result.title')}</h4>
+      <p class="tiny muted">${T('card.result.note')}</p>
+      <div class="copyrow"><input id="share-url" readonly><button class="btn sm" data-action="copy-input">${T('tp.copy')}</button></div>
+      <p class="tiny muted">${T('card.result.copy')}</p>
+      <div class="copyrow"><input id="share-copy" readonly><button class="btn sm" data-action="copy-input">${T('tp.copy')}</button></div>
     </div>
   </div>
 </div>
 
-<script type="application/json" id="card-data">${raw(JSON.stringify({
-    code: t.code,
-    secrecy: SECRECY[t.secrecy]?.label || '内部',
-    parties: t.parties.map((p) => ({ nickname: p.nickname, avatar: p.avatar, role: p.role })),
-    clauseCount: t.clauses.length + t.optional.length + t.extra_clauses.length,
-    penaltyCount: t.penalties.length,
-    sealedAt: t.sealed_at || t.created_at,
-    daysAlive: daysBetween(t.sealed_at || t.created_at, Date.now()),
-    status: t.status,
-    title: t.title,
-    fingerprint: t.fp || '',
-  }).replace(/</g, '\\u003c'))}</script>
+<script type="application/json" id="card-data">${raw(JSON.stringify(cardData).replace(/</g, '\\u003c'))}</script>
 <script src="/vendor/qrcode.js"></script>
-<script type="module" src="/js/card.js?v=7"></script>`;
+<script type="module" src="/js/card.js?v=8"></script>`;
 }
 
 /* ------------------------------ 公示墙 ------------------------------ */
 
-export function wallPage({ rows }) {
+export function wallPage({ rows, lang }) {
+  const T = makeT(lang);
   return html`
 <section class="pagehead">
   <div>
-    <h2>公示墙</h2>
-    <p class="muted">这里是自愿公开的条约。点进去可以看全文——以及看谁跟谁互相立了字据。</p>
+    <h2>${T('wall.title')}</h2>
+    <p class="muted">${T('wall.sub')}</p>
   </div>
 </section>
-${rows.length
-  ? html`<div class="tgrid">${rows.map((t) => raw(wallItem(t)))}</div>`
-  : html`<div class="empty">公示墙上还空着。第一份条约的位置，给你留着。<br><a class="btn" href="/app/new">起草第一份</a></div>`}`;
+${
+  rows.length
+    ? html`<div class="tgrid">${rows.map((x) => raw(wallItem(lang, x)))}</div>`
+    : html`<div class="empty">${T('wall.empty')}<br><a class="btn" href="/app/new">${T('wall.emptyCta')}</a></div>`
+}`;
 }
 
-function wallItem(t) {
+function wallItem(lang, t) {
+  const T = makeT(lang);
   const names = String(t.names || '')
     .split('|||')
     .filter(Boolean)
     .map((n) => '@' + n);
   return `<a class="tcard wall" href="/t/${esc(t.code)}">
-    <div class="tcard-top"><span class="code">${esc(t.code)}</span>${statusChip(t.status)}${secrecyChip(t.secrecy)}</div>
+    <div class="tcard-top"><span class="code">${esc(t.code)}</span>${statusChip(lang, t.status).value}${secrecyChip(
+      lang,
+      t.secrecy,
+    ).value}</div>
     <h3>${esc(t.title)}</h3>
-    <div class="tcard-names">${names.map((n) => `<em>${esc(n)}</em>`).join('<i>×</i>')}</div>
-    <div class="tcard-meta"><span>存续 ${daysBetween(t.sealed_at || t.created_at, Date.now())} 天</span><span class="dot"></span><span>围观 ${t.views}</span></div>
+    <div class="tcard-names">${
+      names.length
+        ? names.map((n) => `<em>${esc(n)}</em>`).join('<i>×</i>')
+        : `<em class="ghost">${esc(T('tc.waiting'))}</em>`
+    }</div>
+    <div class="tcard-meta"><span>${esc(T('tc.alive', { n: daysBetween(t.sealed_at || t.created_at, Date.now()) }))}</span><span class="dot"></span><span>${esc(
+      T('tc.views', { n: t.views }),
+    )}</span></div>
   </a>`;
 }
 
 /* ------------------------------ 条款范本 ------------------------------ */
 
-export function lawPage() {
+export function lawPage({ lang }) {
+  const T = makeT(lang);
+  const core = K.coreClauses(lang);
+  const opt = K.optionalClauses(lang);
+  const pens = K.penalties(lang);
+  const addLabel = K.addLabel(lang);
+  const penLabel = K.penLabel(lang);
   return html`
 <section class="pagehead">
   <div>
-    <h2>条款范本</h2>
-    <p class="muted">条约库里的全部条款。起草时可以逐条勾选，也可以自己写。</p>
+    <h2>${T('law.title')}</h2>
+    <p class="muted">${T('law.sub')}</p>
   </div>
 </section>
 
 <section class="card">
-  <h3 class="sect-h">基本约束 <span class="count">7</span> <em class="hint">不可取消</em></h3>
+  <h3 class="sect-h">${T('law.core')} <span class="count">${core.length}</span> <em class="hint">${T('law.core.note')}</em></h3>
   <div class="clause-list locked">
-    ${CORE_CLAUSES.map(
-      (c) => raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b></div><p>${esc(c.text)}</p></div>`),
+    ${core.map(
+      (c) =>
+        raw(`<div class="clause on fixed"><div class="clause-h"><b>${esc(c.no)} · ${esc(c.title)}</b></div><p>${esc(
+          c.text,
+        )}</p>${c.text2 ? `<p class="clause-p2">${esc(c.text2)}</p>` : ''}</div>`),
     )}
   </div>
 </section>
 
 <section class="card">
-  <h3 class="sect-h">附加条款 <span class="count">14</span> <em class="hint">起草时逐条勾选</em></h3>
+  <h3 class="sect-h">${T('law.optional')} <span class="count">${opt.length}</span> <em class="hint">${T('law.optional.note')}</em></h3>
   <div class="clause-list">
-    ${OPTIONAL_CLAUSES.map(
+    ${opt.map(
       (c, i) =>
-        raw(`<div class="clause"><div class="clause-h"><b>附加 ${ChineseNum(i + 1)} · ${esc(c.title)}</b></div><p>${esc(c.text)}</p></div>`),
+        raw(`<div class="clause"><div class="clause-h"><b>${esc(addLabel)} ${esc(K.numWord(lang, i + 1))} · ${esc(
+          c.title,
+        )}</b></div><p>${esc(c.text)}</p></div>`),
     )}
   </div>
 </section>
 
 <section class="card">
-  <h3 class="sect-h">惩罚措施 <span class="count">12</span> <em class="hint">也可自填</em></h3>
+  <h3 class="sect-h">${T('law.penalties')} <span class="count">${pens.length}</span> <em class="hint">${T('law.penalties.note')}</em></h3>
   <div class="penalty-list">
-    ${PENALTIES.map((p) => raw(`<div class="penalty"><div class="clause-h"><b>${esc(p.title)}</b></div><p>${esc(p.text)}</p></div>`))}
+    ${pens.map(
+      (p, i) =>
+        raw(`<div class="penalty"><div class="clause-h"><b>${esc(penLabel)} ${esc(K.numWord(lang, i + 1))} · ${esc(
+          p.title,
+        )}</b></div><p>${esc(p.text)}</p></div>`),
+    )}
   </div>
 </section>
 
 <section class="card notice">
-  <h3>写在最后</h3>
-  <p>这份条约没有任何法律效力，也不打算有。它的全部价值在于：当你把链接甩给对方、对方真的逐条勾完然后签下名字的那一刻，你们之间多了一点点郑重其事的好笑。</p>
-  <p class="muted">如果你真的需要法律保护，请去找律师，而不是来找我们。</p>
+  <h3>${T('law.last')}</h3>
+  <p>${T('law.lastP1')}</p>
+  <p class="muted">${T('law.lastP2')}</p>
 </section>`;
 }
 
 /* ------------------------------ 分享落地页 ------------------------------ */
 
-export function sharePage({ treaty: t, token, ogImage }) {
+export function sharePage({ treaty: t, lang, ogImage }) {
+  const T = makeT(lang);
   const names = t.parties.map((p) => '@' + p.nickname);
   return html`
 <section class="share-land">
-  <div class="stamp-line"><span class="tag">你被邀请围观一份条约</span></div>
+  <div class="stamp-line"><span class="tag">${T('share.tag')}</span></div>
   <h1>${t.title}</h1>
-  <p class="share-names">${namedJoin(names)}</p>
-  <p class="muted">已就「不向第三方扩散对方个人信息」达成约定，共 ${t.clauses.length + t.optional.length + t.extra_clauses.length} 条约束、${t.penalties.length} 项惩罚措施。</p>
-  <img class="share-img" src="${ogImage}" alt="${esc(t.title)} 的缔约卡片" loading="lazy">
+  <p class="share-names">${
+    names.length ? names.map((n) => `<b>${esc(n)}</b>`).join('<i class="x">×</i>') : esc(T('tc.waiting'))
+  }</p>
+  <p class="muted">${T('share.note', { clauses: clauseCount(t), penalties: t.penalties.length })}</p>
+  <img class="share-img" src="${ogImage}" alt="${esc(t.title)}" loading="lazy">
   <div class="hero-cta">
-    <a class="btn lg" href="/t/${t.code}">查看条约全文</a>
-    <a class="btn ghost lg" href="/register">我也要立个字据</a>
+    <a class="btn lg" href="/t/${t.code}">${T('share.cta1')}</a>
+    <a class="btn ghost lg" href="/register">${T('share.cta2')}</a>
   </div>
 </section>`;
 }
 
-function namedJoin(names) {
-  if (!names.length) return '等待缔约方';
-  return names.map((n) => `<b>${esc(n)}</b>`).join('<i class="x">×</i>');
-}
-
 /* ------------------------------ 用户主页 ------------------------------ */
 
-export function profilePage({ profile, treaties }) {
+export function profilePage({ profile, treaties, lang }) {
+  const T = makeT(lang);
   return html`
 <section class="pagehead">
   <div class="profile">
     <span class="avatar">${profile.avatar}</span>
     <div>
       <h2>${profile.nickname}</h2>
-      <p class="muted">缔约方编号 <span class="code">U-${String(profile.id).padStart(4, '0')}</span> · 档案建立于 ${bjDate(profile.created_at)}</p>
+      <p class="muted">${T('app.uid')} <span class="code">U-${String(profile.id).padStart(4, '0')}</span> · ${T('app.since')} ${bjDate(
+        profile.created_at,
+      )}</p>
       ${profile.motto ? html`<p class="motto">「${profile.motto}」</p>` : ''}
     </div>
   </div>
-  <div class="seal-big small active">已 建 档</div>
+  <div class="seal-big small active">${T('profile.stamp')}</div>
 </section>
 <section>
-  <h3 class="sect-h">公开条约 <span class="count">${treaties.length}</span></h3>
-  ${treaties.length
-    ? html`<div class="tgrid">${treaties.map((t) => raw(wallItem(t)))}</div>`
-    : html`<div class="empty">这位缔约方还没有公开任何条约。</div>`}
+  <h3 class="sect-h">${T('profile.public')} <span class="count">${treaties.length}</span></h3>
+  ${
+    treaties.length
+      ? html`<div class="tgrid">${treaties.map((x) => raw(wallItem(lang, x)))}</div>`
+      : html`<div class="empty">${T('profile.empty')}</div>`
+  }
 </section>`;
 }
 
 /* ------------------------------ 404 ------------------------------ */
 
-export function notFoundPage({ user }) {
+export function notFoundPage({ user, lang }) {
+  const T = makeT(lang);
   return layout({
-    title: '404 · 盒不扩散条约',
-    body: `<section class="empty big"><h1>档案不存在</h1><p class="muted">你要找的条约可能已被销毁、被退回，或者从来没有存在过。</p><a class="btn" href="/">回到条约大厅</a></section>`,
+    title: `${T('nf.title')} · ${T('site.name')}`,
+    lang,
+    body: `<section class="empty big"><h1>${esc(T('nf.title'))}</h1><p class="muted">${esc(T('nf.note'))}</p><a class="btn" href="/">${esc(
+      T('nf.cta'),
+    )}</a></section>`,
     user,
   });
 }
 
-export { treatyCard, html as h };
+export { treatyCard };

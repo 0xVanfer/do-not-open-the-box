@@ -88,8 +88,9 @@ export async function currentUser(c) {
 export async function requireUser(c) {
   const user = await currentUser(c);
   if (!user) {
-    const err = new Error('未登录');
+    const err = new Error('api.unauthorized');
     err.status = 401;
+    err.code = 'api.unauthorized';
     throw err;
   }
   return user;

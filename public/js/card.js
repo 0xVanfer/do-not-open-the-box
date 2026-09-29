@@ -1,31 +1,46 @@
 // 卡片工坊：Canvas 绘制 + 上传分享图
-import { api, toast, copy } from './core.js';
+import { api, toast, copy, tr } from './core.js';
 
 const DATA = JSON.parse(document.getElementById('card-data').textContent);
+const L = DATA.labels || {};
+const JS = DATA.js || {};
+const LANG = DATA.lang || 'zh-CN';
+const LABEL = (k, vars) => {
+  let s = L[k] !== undefined ? L[k] : k;
+  if (vars) for (const x of Object.keys(vars)) s = s.split('{' + x + '}').join(String(vars[x]));
+  return s;
+};
+
 const canvas = document.getElementById('card-canvas');
 const ctx = canvas.getContext('2d');
-const W = 1080, H = 1350;
+const W = 1080;
+const H = 1350;
 
-const SERIF = '"Songti SC","STSong","Source Han Serif SC","Noto Serif SC","SimSun",serif';
-const SANS = '"PingFang SC","Microsoft YaHei","PingFang TC",system-ui,sans-serif';
+const SERIF = '"Songti SC","STSong","Source Han Serif SC","Noto Serif SC","SimSun",Georgia,serif';
+const SANS = '"PingFang SC","Microsoft YaHei","PingFang TC",-apple-system,system-ui,sans-serif';
 const MONO = 'ui-monospace,Menlo,Consolas,"Courier New",monospace';
 
-const GOLD = '#c9a227', GOLD2 = '#e8c868', PAPER = '#f2e8d5', MUTED = '#8f9aae';
+const GOLD = '#c9a227';
+const GOLD2 = '#e8c868';
+const PAPER = '#f2e8d5';
+const MUTED = '#8f9aae';
 const SEAL = '#c0392b';
-const KRAFT = '#e6d5ae', KRAFT_D = '#4a3520', WANT_RED = '#8e2b1e';
+const KRAFT = '#e6d5ae';
+const KRAFT_D = '#4a3520';
+const WANT_RED = '#8e2b1e';
 
 const URL_FOR_QR = location.origin + '/t/' + DATA.code;
 
 /* ============================ 基础绘制工具 ============================ */
 
-function measureSpaced(ctx, text, sp) {
+function measureSpaced(text, sp) {
   let w = 0;
   for (const ch of text) w += ctx.measureText(ch).width + sp;
   return w - sp;
 }
 
-function drawSpaced(ctx, text, x, y, sp, align = 'center') {
-  const w = measureSpaced(ctx, text, sp);
+function drawSpaced(text, x, y, sp, align = 'center') {
+  const w = measureSpaced(text, sp);
   let cx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
   for (const ch of text) {
     ctx.fillText(ch, cx, y);
@@ -36,7 +51,17 @@ function drawSpaced(ctx, text, x, y, sp, align = 'center') {
 function fitFont(text, base, maxWidth, family, weight = 700) {
   let size = base;
   ctx.font = `${weight} ${size}px ${family}`;
-  while (ctx.measureText(text).width > maxWidth && size > 16) {
+  while (ctx.measureText(text).width > maxWidth && size > 14) {
+    size -= 2;
+    ctx.font = `${weight} ${size}px ${family}`;
+  }
+  return size;
+}
+
+function fitSpaced(text, base, maxWidth, family, weight, sp) {
+  let size = base;
+  ctx.font = `${weight} ${size}px ${family}`;
+  while (measureSpaced(text, sp) > maxWidth && size > 18) {
     size -= 2;
     ctx.font = `${weight} ${size}px ${family}`;
   }
@@ -47,7 +72,8 @@ function drawRingText(text, cx, cy, r) {
   const chars = [...text];
   const step = (Math.PI * 2) / chars.length;
   const start = -Math.PI / 2 - (step * (chars.length - 1)) / 2;
-  const saveAlign = ctx.textAlign, saveBase = ctx.textBaseline;
+  const sa = ctx.textAlign;
+  const sb = ctx.textBaseline;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   chars.forEach((ch, i) => {
@@ -58,8 +84,8 @@ function drawRingText(text, cx, cy, r) {
     ctx.fillText(ch, 0, 0);
     ctx.restore();
   });
-  ctx.textAlign = saveAlign;
-  ctx.textBaseline = saveBase;
+  ctx.textAlign = sa;
+  ctx.textBaseline = sb;
 }
 
 function diamond(x, y, r) {
@@ -72,7 +98,7 @@ function diamond(x, y, r) {
   ctx.fill();
 }
 
-function divider(y, half = 250, withDiamond = true) {
+function divider(y, half = 250) {
   ctx.save();
   const g = ctx.createLinearGradient(W / 2 - half, 0, W / 2 + half, 0);
   g.addColorStop(0, 'rgba(201,162,39,0)');
@@ -80,16 +106,21 @@ function divider(y, half = 250, withDiamond = true) {
   g.addColorStop(1, 'rgba(201,162,39,0)');
   ctx.fillStyle = g;
   ctx.fillRect(W / 2 - half, y, half * 2, 1);
-  if (withDiamond) {
-    ctx.fillStyle = GOLD;
-    ctx.globalAlpha = 0.85;
-    diamond(W / 2, y + 0.5, 6);
-  }
+  ctx.fillStyle = GOLD;
+  ctx.globalAlpha = 0.85;
+  diamond(W / 2, y + 0.5, 6);
   ctx.restore();
 }
 
-/** 圆环印章 */
-function drawSeal(cx, cy, r, { color = SEAL, ring = '盒不扩散条约·用印', main = '已缔约', sub = '', alpha = 0.86, rotate = -0.2 } = {}) {
+function drawSeal(cx, cy, r, opts = {}) {
+  const {
+    color = SEAL,
+    ring = LABEL('card.seal.ring'),
+    main = LABEL('card.seal.done'),
+    sub = '',
+    alpha = 0.86,
+    rotate = -0.2,
+  } = opts;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rotate);
@@ -97,28 +128,32 @@ function drawSeal(cx, cy, r, { color = SEAL, ring = '盒不扩散条约·用印'
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineWidth = Math.max(3, r * 0.055);
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.lineWidth = Math.max(1.4, r * 0.022);
-  ctx.beginPath(); ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
+  ctx.stroke();
 
-  ctx.font = `600 ${Math.round(r * 0.155)}px ${SERIF}`;
-  drawRingText(ring, 0, 0, r * 0.79);
+  const ringSize = LANG === 'en' ? Math.round(r * 0.11) : Math.round(r * 0.155);
+  ctx.font = `600 ${ringSize}px ${LANG === 'en' ? SANS : SERIF}`;
+  drawRingText(ring, 0, 0, r * 0.8);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${Math.round(r * 0.34)}px ${SERIF}`;
-  drawSpaced(ctx, main, 0, -r * 0.04, r * 0.06);
+  const mainSize = fitFont(main, Math.round(r * (LANG === 'en' ? 0.26 : 0.34)), r * 1.35, LANG === 'en' ? SANS : SERIF);
+  ctx.font = `700 ${mainSize}px ${LANG === 'en' ? SANS : SERIF}`;
+  drawSpaced(main, 0, -r * 0.04, LANG === 'en' ? r * 0.03 : r * 0.06);
   if (sub) {
     ctx.font = `500 ${Math.round(r * 0.15)}px ${MONO}`;
     ctx.fillText(sub, 0, r * 0.44);
   }
-  // 底部五角星点缀
   ctx.font = `700 ${Math.round(r * 0.2)}px ${SERIF}`;
   ctx.fillText('★', 0, -r * 0.5);
   ctx.restore();
 }
 
-/** 封盒徽章：箱子 + 被划掉的眼睛 */
 function drawBadge(cx, cy, R) {
   const s = R / 100;
   ctx.save();
@@ -129,10 +164,14 @@ function drawBadge(cx, cy, R) {
   ctx.strokeStyle = GOLD;
   ctx.globalAlpha = 0.5;
   ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(100, 100, 94, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(100, 100, 94, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.globalAlpha = 1;
   ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.arc(100, 100, 86, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(100, 100, 86, 0, Math.PI * 2);
+  ctx.stroke();
 
   ctx.strokeStyle = GOLD2;
   ctx.lineWidth = 2.8;
@@ -146,7 +185,6 @@ function drawBadge(cx, cy, R) {
   poly([[58, 122], [100, 101], [142, 122], [100, 143]], true);
   poly([[58, 122], [58, 152], [100, 173], [100, 143]]);
   poly([[142, 122], [142, 152], [100, 173]]);
-
   ctx.lineWidth = 2.2;
   ctx.globalAlpha = 0.9;
   poly([[58, 122], [40, 106]]);
@@ -154,14 +192,21 @@ function drawBadge(cx, cy, R) {
   ctx.globalAlpha = 1;
 
   ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.ellipse(100, 72, 26, 15, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(100, 72, 26, 15, 0, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.fillStyle = GOLD2;
-  ctx.beginPath(); ctx.arc(100, 72, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  ctx.arc(100, 72, 7, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.strokeStyle = SEAL;
   ctx.lineWidth = 5.5;
   ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(66, 50); ctx.lineTo(134, 94); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(66, 50);
+  ctx.lineTo(134, 94);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -197,13 +242,31 @@ function cnNum(x) {
 }
 function cnDate(ts) {
   const d = new Date(ts + 8 * 3600 * 1000);
-  return `${String(d.getUTCFullYear()).split('').map((c) => CN[+c]).join('')}年${cnNum(d.getUTCMonth() + 1)}月${cnNum(d.getUTCDate())}日`;
+  return `${String(d.getUTCFullYear())
+    .split('')
+    .map((c) => CN[+c])
+    .join('')}年${cnNum(d.getUTCMonth() + 1)}月${cnNum(d.getUTCDate())}日`;
 }
 function ymd(ts) {
   return new Date(ts + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
 function ymdhm(ts) {
   return new Date(ts + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+}
+function longDate(ts) {
+  if (LANG === 'en') {
+    try {
+      return new Date(ts + 8 * 3600 * 1000).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+    } catch {
+      return ymd(ts);
+    }
+  }
+  return cnDate(ts);
 }
 
 /* ============================ 正式卡片 ============================ */
@@ -212,7 +275,6 @@ let seed = 20260929;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 
 function drawCert() {
-  // 背景
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#0e1a2e');
   g.addColorStop(0.45, '#0a1220');
@@ -232,7 +294,6 @@ function drawCert() {
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, W, H);
 
-  // 细密斜纹
   ctx.save();
   ctx.globalAlpha = 0.035;
   ctx.strokeStyle = GOLD;
@@ -245,7 +306,6 @@ function drawCert() {
   }
   ctx.restore();
 
-  // 边框
   ctx.strokeStyle = GOLD;
   ctx.globalAlpha = 0.55;
   ctx.lineWidth = 2;
@@ -253,34 +313,44 @@ function drawCert() {
   ctx.globalAlpha = 0.26;
   ctx.lineWidth = 1;
   ctx.strokeRect(52.5, 52.5, W - 105, H - 105);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = GOLD;
   ctx.globalAlpha = 0.8;
-  [[52, 52], [W - 52, 52], [52, H - 52], [W - 52, H - 52]].forEach(([x, y]) => diamond(x, y, 7));
+  ctx.fillStyle = GOLD;
+  [
+    [52, 52],
+    [W - 52, 52],
+    [52, H - 52],
+    [W - 52, H - 52],
+  ].forEach(([x, y]) => diamond(x, y, 7));
   ctx.globalAlpha = 1;
 
-  // 抬头的英文
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
+
+  const siteName = LANG === 'en' ? 'Box Non-Proliferation Treaty' : '盒不扩散条约';
+  const titleSp = LANG === 'en' ? 1.5 : 18;
   ctx.fillStyle = GOLD;
   ctx.globalAlpha = 0.72;
   ctx.font = `500 21px ${MONO}`;
-  drawSpaced(ctx, 'BOX  NON-PROLIFERATION  TREATY', W / 2, 124, 7);
+  drawSpaced('BOX  NON-PROLIFERATION  TREATY', W / 2, 124, 7);
   ctx.globalAlpha = 1;
 
-  // 主标题
   ctx.fillStyle = PAPER;
-  ctx.font = `700 78px ${SERIF}`;
-  drawSpaced(ctx, '盒不扩散条约', W / 2, 212, 20);
+  if (LANG === 'en') {
+    // 拉丁字母整体绘制，保留字偶距
+    const size = fitFont(siteName, 58, 620, SERIF, 700);
+    ctx.font = `700 ${size}px ${SERIF}`;
+    ctx.fillText(siteName, W / 2, 212);
+  } else {
+    ctx.font = `700 ${fitSpaced(siteName, 74, 700, SERIF, 700, titleSp)}px ${SERIF}`;
+    drawSpaced(siteName, W / 2, 212, titleSp);
+  }
 
   divider(252, 250);
 
-  // 编号
   ctx.fillStyle = GOLD2;
   ctx.font = `600 25px ${MONO}`;
-  drawSpaced(ctx, `NO.  ${DATA.code}`, W / 2, 296, 3);
+  drawSpaced(`NO.  ${DATA.code}`, W / 2, 296, 3);
 
-  // 徽章（紧凑版式时整体上移，给中部的数据和底部二维码留出位置）
   const compact = kind !== 'treaty';
   const badgeY = compact ? 444 : 468;
   const namesY = compact ? 672 : 700;
@@ -291,53 +361,52 @@ function drawCert() {
   drawRingText('PACTUM NON DIFFUNDENDI · BOXUM SERVARE · ', W / 2, badgeY, 152);
   ctx.globalAlpha = 1;
 
-  // 缔约方
   const names = DATA.parties.map((p) => '@' + p.nickname);
   const nameStr = names.join('   ×   ');
-  const ns = fitFont(nameStr, 58, 900, SERIF);
+  const ns = fitFont(nameStr, LANG === 'en' ? 46 : 58, 900, SERIF);
   ctx.fillStyle = GOLD2;
   ctx.font = `700 ${ns}px ${SERIF}`;
   ctx.fillText(nameStr, W / 2, namesY);
   ctx.fillStyle = MUTED;
   ctx.font = `400 17px ${SANS}`;
-  ctx.fillText(`共 ${DATA.parties.length} 个缔约方`, W / 2, namesY + 36);
+  ctx.fillText(LABEL('card.label.partiesCount', { n: DATA.parties.length }), W / 2, namesY + 36);
 
   const sealed = DATA.sealedAt || Date.now();
-
   let statsY = 920;
+
   if (kind === 'alive') {
     ctx.fillStyle = PAPER;
     ctx.font = `700 20px ${SANS}`;
-    ctx.fillText('本条约现已存续', W / 2, 768);
+    ctx.fillText(LABEL('card.label.alivePre'), W / 2, 768);
     ctx.fillStyle = GOLD2;
     ctx.font = `700 88px ${SERIF}`;
     ctx.fillText(String(DATA.daysAlive), W / 2 - 34, 850);
     ctx.font = `700 34px ${SERIF}`;
-    ctx.fillText('天', W / 2 + 74, 848);
+    ctx.fillText(LABEL('card.label.aliveUnit'), W / 2 + 74, 848);
     ctx.fillStyle = MUTED;
     ctx.font = `400 20px ${SANS}`;
-    ctx.fillText('自生效以来，未发生扩散事件', W / 2, 894);
+    ctx.fillText(LABEL('card.label.aliveSub'), W / 2, 894);
     statsY = 964;
   } else if (kind === 'invite') {
     ctx.fillStyle = MUTED;
     ctx.font = `400 22px ${SANS}`;
-    ctx.fillText(`兹于 ${cnDate(sealed)} 起草，尚待缔约方加入`, W / 2, 764);
+    ctx.fillText(LABEL('card.label.inviteDate', { date: longDate(sealed) }), W / 2, 764);
     ctx.fillStyle = GOLD2;
-    ctx.font = `700 40px ${SERIF}`;
-    ctx.fillText('席位有限，欢迎签字', W / 2, 836);
+    const big = DATA.openSeats > 0 ? LABEL('card.label.inviteBig2', { n: DATA.openSeats }) : LABEL('card.label.inviteBig');
+    ctx.font = `700 ${fitFont(big, 40, 860, SERIF)}px ${SERIF}`;
+    ctx.fillText(big, W / 2, 836);
     statsY = 950;
   } else {
     ctx.fillStyle = MUTED;
     ctx.font = `400 22px ${SANS}`;
-    ctx.fillText(`兹于 ${cnDate(sealed)} 由全体缔约方完成用印`, W / 2, 792);
+    ctx.fillText(LABEL('card.label.sealedDate', { date: longDate(sealed) }), W / 2, 792);
     statsY = 920;
   }
 
-  // 数据行
   const stats = [
-    [String(DATA.clauseCount), '条约束条款'],
-    [String(DATA.penaltyCount), '项惩罚措施'],
-    [DATA.secrecy, '密级'],
+    [String(DATA.clauseCount), LABEL('card.label.statClauses')],
+    [String(DATA.penaltyCount), LABEL('card.label.statPenalties')],
+    [DATA.secrecy, LABEL('card.label.statSecrecy')],
   ];
   stats.forEach(([v, l], i) => {
     const x = 260 + i * 280;
@@ -348,7 +417,6 @@ function drawCert() {
     ctx.font = `400 19px ${SANS}`;
     ctx.fillText(l, x, statsY + 34);
   });
-  // 分隔竖线
   ctx.strokeStyle = GOLD;
   ctx.globalAlpha = 0.25;
   ctx.lineWidth = 1;
@@ -362,14 +430,12 @@ function drawCert() {
 
   divider(Math.min(statsY + 84, 1044), 300);
 
-  // 底部：二维码
   const qy = 1064;
   drawQR(URL_FOR_QR, 108, qy, 172, '#0a1220', PAPER, 12);
   ctx.fillStyle = MUTED;
-  ctx.font = `400 20px ${SANS}`;
-  ctx.fillText('扫码查阅条约全文', 194, qy + 216);
+  ctx.font = `400 ${LANG === 'en' ? 17 : 20}px ${SANS}`;
+  ctx.fillText(LABEL('card.label.scan'), 194, qy + 216);
 
-  // 底部：说明
   ctx.strokeStyle = GOLD;
   ctx.globalAlpha = 0.25;
   ctx.beginPath();
@@ -383,9 +449,9 @@ function drawCert() {
   ctx.font = `600 22px ${MONO}`;
   ctx.fillText(`FINGERPRINT  ${DATA.fingerprint || '--------'}`, 348, qy + 32);
   ctx.fillStyle = MUTED;
-  ctx.font = `400 21px ${SANS}`;
-  ctx.fillText('本条约仅供娱乐，不具任何法律效力', 348, qy + 82);
-  ctx.fillText(`卡片生成于 ${ymdhm(Date.now())}`, 348, qy + 124);
+  ctx.font = `400 ${LANG === 'en' ? 18 : 21}px ${SANS}`;
+  ctx.fillText(LABEL('card.label.legal'), 348, qy + 82);
+  ctx.fillText(LABEL('card.label.madeAt', { date: ymdhm(Date.now()) }), 348, qy + 124);
   ctx.fillStyle = GOLD;
   ctx.globalAlpha = 0.6;
   ctx.font = `500 16px ${MONO}`;
@@ -393,12 +459,10 @@ function drawCert() {
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
 
-  // 右上角印章
-  drawSeal(920, 208, 100, {
-    main: kind === 'invite' ? '待 缔 约' : '已 缔 约',
+  drawSeal(LANG === 'en' ? 948 : 930, LANG === 'en' ? 190 : 200, LANG === 'en' ? 82 : 94, {
+    main: kind === 'invite' ? LABEL('card.seal.wait') : LABEL('card.seal.done'),
     sub: ymd(sealed).replace(/-/g, '.'),
-    ring: '盒不扩散条约·缔约用印',
-    color: kind === 'invite' ? '#c9a227' : SEAL,
+    color: kind === 'invite' ? GOLD : SEAL,
     alpha: 0.85,
   });
 }
@@ -409,7 +473,6 @@ function drawWanted() {
   ctx.fillStyle = KRAFT;
   ctx.fillRect(0, 0, W, H);
 
-  // 做旧噪声
   const vg = ctx.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 960);
   vg.addColorStop(0, 'rgba(120,88,44,0)');
   vg.addColorStop(1, 'rgba(90,62,28,.5)');
@@ -417,14 +480,15 @@ function drawWanted() {
   ctx.fillRect(0, 0, W, H);
   ctx.save();
   for (let i = 0; i < 2600; i++) {
-    const x = rnd() * W, y = rnd() * H, s = rnd() * 2 + 0.4;
+    const x = rnd() * W;
+    const y = rnd() * H;
+    const s = rnd() * 2 + 0.4;
     ctx.globalAlpha = rnd() * 0.05;
     ctx.fillStyle = '#5a3c1c';
     ctx.fillRect(x, y, s, s);
   }
   ctx.restore();
 
-  // 边框
   ctx.strokeStyle = KRAFT_D;
   ctx.lineWidth = 5;
   ctx.strokeRect(34.5, 34.5, W - 69, H - 69);
@@ -433,13 +497,15 @@ function drawWanted() {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
+
+  const wantedWord = LANG === 'en' ? 'WANTED' : 'WANTED';
   ctx.fillStyle = WANT_RED;
-  ctx.font = `700 128px ${SERIF}`;
-  drawSpaced(ctx, 'WANTED', W / 2, 190, 16);
+  ctx.font = `700 ${fitFont(wantedWord, 128, 820, SERIF)}px ${SERIF}`;
+  drawSpaced(wantedWord, W / 2, 190, 16);
 
   ctx.fillStyle = KRAFT_D;
   ctx.font = `700 46px ${SERIF}`;
-  drawSpaced(ctx, '通 缉 令', W / 2, 258, 14);
+  drawSpaced(LABEL('card.label.wanted'), W / 2, 258, LANG === 'en' ? 4 : 14);
 
   ctx.strokeStyle = KRAFT_D;
   ctx.globalAlpha = 0.5;
@@ -450,8 +516,8 @@ function drawWanted() {
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  // 头像
-  const cy = 460, r = 128;
+  const cy = 460;
+  const r = 128;
   ctx.save();
   ctx.beginPath();
   ctx.arc(W / 2, cy, r, 0, Math.PI * 2);
@@ -469,29 +535,31 @@ function drawWanted() {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'center';
   ctx.fillStyle = KRAFT_D;
-  ctx.font = `700 76px ${SERIF}`;
-  ctx.fillText('@' + TARGET.nickname, W / 2, 668);
+  const nick = '@' + TARGET.nickname;
+  ctx.font = `700 ${fitFont(nick, 76, 880, SERIF)}px ${SERIF}`;
+  ctx.fillText(nick, W / 2, 668);
 
   ctx.fillStyle = WANT_RED;
-  ctx.font = `700 30px ${SERIF}`;
+  ctx.font = `700 ${fitFont(crime, 30, 860, SERIF)}px ${SERIF}`;
   ctx.fillText(crime, W / 2, 726);
 
   ctx.fillStyle = KRAFT_D;
   ctx.font = `400 22px ${SANS}`;
-  ctx.fillText(`违反《${DATA.title}》（${DATA.code}）`, W / 2, 766);
+  const violate = LABEL('card.label.violate', { title: DATA.title, code: DATA.code });
+  ctx.font = `400 ${fitFont(violate, 22, 880, SANS, 400)}px ${SANS}`;
+  ctx.fillText(violate, W / 2, 766);
 
-  // 悬赏
   ctx.fillStyle = KRAFT_D;
   ctx.font = `700 24px ${SERIF}`;
-  drawSpaced(ctx, '悬  赏', W / 2, 846, 8);
+  drawSpaced(LABEL('card.label.bounty'), W / 2, 846, 8);
   ctx.fillStyle = WANT_RED;
-  ctx.font = `700 60px ${SERIF}`;
+  ctx.font = `700 ${fitFont(bounty, 60, 800, SERIF)}px ${SERIF}`;
   ctx.fillText(bounty, W / 2, 916);
 
   ctx.fillStyle = KRAFT_D;
   ctx.globalAlpha = 0.8;
   ctx.font = `400 20px ${SANS}`;
-  ctx.fillText(`立案于 ${ymd(Date.now())} · 由 ${DATA.parties.length} 位缔约方联合发布`, W / 2, 962);
+  ctx.fillText(LABEL('card.label.filedAt', { date: ymd(Date.now()), n: DATA.parties.length }), W / 2, 962);
   ctx.globalAlpha = 1;
 
   ctx.strokeStyle = KRAFT_D;
@@ -503,24 +571,22 @@ function drawWanted() {
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  // 二维码
-  const qy = 1050;
-  drawQR(URL_FOR_QR, W / 2 - 86, qy, 172, KRAFT_D, KRAFT, 12);
+  const qy = 1026;
+  drawQR(URL_FOR_QR, W / 2 - 86, qy, 168, KRAFT_D, KRAFT, 12);
   ctx.fillStyle = KRAFT_D;
   ctx.font = `400 19px ${SANS}`;
-  ctx.fillText('扫码围观这份条约的全文', W / 2, qy + 214);
+  ctx.fillText(LABEL('card.label.scanWanted'), W / 2, qy + 202);
   ctx.textAlign = 'left';
-  ctx.fillStyle = KRAFT_D;
   ctx.globalAlpha = 0.65;
-  ctx.font = `500 16px ${MONO}`;
-  ctx.fillText(`FINGERPRINT ${DATA.fingerprint || '--------'}`, 108, 1320);
+  ctx.font = `500 15px ${MONO}`;
+  ctx.fillText(`FINGERPRINT ${DATA.fingerprint || '--------'}`, 112, 1272);
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
 
-  drawSeal(866, 1136, 96, {
-    main: '已 立 案',
+  drawSeal(864, 1112, 92, {
+    main: LABEL('card.seal.case'),
     sub: ymd(Date.now()).replace(/-/g, '.'),
-    ring: '盒不扩散条约·违约调查',
+    ring: LABEL('card.seal.ring.case'),
     color: WANT_RED,
     alpha: 0.8,
     rotate: -0.3,
@@ -530,16 +596,9 @@ function drawWanted() {
 /* ============================ 状态 ============================ */
 
 let kind = 'treaty';
-let TARGET = DATA.parties[0] || { nickname: '某方', avatar: '🕶️' };
-let crime = '涉嫌违反《盒不扩散条约》';
-let bounty = '奶茶 × 3';
-
-const KIND_DESC = {
-  treaty: '纪念这份字据被签下的那一刻。',
-  alive: '展示条约已经撑过了多少天没有出事。',
-  invite: '席位还空着，用它把链接甩给下一个人。',
-  wanted: '有人违约了。让他在群里社死三秒。',
-};
+let TARGET = DATA.parties[0] || { nickname: '?', avatar: '🕶️' };
+let crime = L['card.wanted.crime.default'] || 'Breach of treaty';
+let bounty = L['card.wanted.bounty.default'] || '3 × bubble tea';
 
 function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -549,41 +608,57 @@ function render() {
   seed = 20260929;
   if (kind === 'wanted') drawWanted();
   else drawCert();
-  document.getElementById('canvas-hint').textContent = '1080 × 1350';
+  document.getElementById('canvas-hint').textContent = `${W} × ${H}`;
 }
 
 function shareText() {
+  const T = (k, vars) => {
+    let s = L[k] !== undefined ? L[k] : tr(k);
+    if (vars) for (const x of Object.keys(vars)) s = s.split('{' + x + '}').join(String(vars[x]));
+    return s;
+  };
   if (kind === 'wanted') {
-    return `【通缉】@${TARGET.nickname} ${crime}，悬赏 ${bounty}。缔约方 ${DATA.parties.length} 方一致决定：条约还是要执行的。围观全文 → ${URL_FOR_QR}`;
+    return T('share.caption.wanted', {
+      target: '@' + TARGET.nickname,
+      title: DATA.title,
+      bounty,
+      url: URL_FOR_QR,
+    });
   }
-  const who = DATA.parties.map((p) => '@' + p.nickname).join(' 与 ');
+  const names = DATA.parties.map((p) => '@' + p.nickname).join(' × ');
   if (kind === 'invite') {
-    return `${who} 起草了一份《${DATA.title}》，还差缔约方。协议内容：不向任何第三方扩散对方个人信息。你签吗？→ ${URL_FOR_QR}`;
+    return T('share.caption.open', { title: DATA.title, names, n: DATA.openSeats, url: URL_FOR_QR });
   }
   if (kind === 'alive') {
-    return `《${DATA.title}》已存续 ${DATA.daysAlive} 天，期间未发生扩散事件。${DATA.clauseCount} 条约束 · ${DATA.penaltyCount} 项惩罚措施。→ ${URL_FOR_QR}`;
+    return T('share.caption.alive', { title: DATA.title, days: DATA.daysAlive, url: URL_FOR_QR });
   }
-  return `${who} 刚刚签署了《${DATA.title}》${DATA.code} 号：在已知晓对方个人信息的前提下，彼此承诺不向任何第三方扩散。没有法律效力，但很有效果。→ ${URL_FOR_QR}`;
+  return T('share.caption.sealed', { title: DATA.title, code: DATA.code, names, url: URL_FOR_QR });
 }
 
 /* ============================ 交互 ============================ */
+
+const KIND_DESCS = JSON.parse(document.getElementById('kind-descs').textContent);
 
 document.querySelectorAll('#kind-picker .kind').forEach((b) => {
   b.addEventListener('click', () => {
     document.querySelectorAll('#kind-picker .kind').forEach((x) => x.classList.remove('on'));
     b.classList.add('on');
     kind = b.dataset.kind;
-    document.getElementById('kind-desc').textContent = KIND_DESC[kind];
+    document.getElementById('kind-desc').textContent = KIND_DESCS[kind] || '';
     render();
   });
 });
 
 function bind(id, fn) {
   const el = document.getElementById(id);
-  if (el) el.addEventListener('input', () => { fn(el.value); render(); });
+  if (el)
+    el.addEventListener('input', () => {
+      fn(el.value);
+      render();
+    });
 }
-bind('wanted-crime', (v) => (crime = v || '涉嫌违反《盒不扩散条约》'));
-bind('wanted-bounty', (v) => (bounty = v || '奶茶 × 3'));
+bind('wanted-crime', (v) => (crime = v || L['card.wanted.crime.default']));
+bind('wanted-bounty', (v) => (bounty = v || L['card.wanted.bounty.default']));
 
 const sel = document.getElementById('wanted-target');
 if (sel) {
@@ -595,21 +670,22 @@ if (sel) {
 
 document.getElementById('btn-download').addEventListener('click', () => {
   const a = document.createElement('a');
-  a.download = `${DATA.code}-${kind}.png`;
+  a.download = `${JS.filename || 'bnpt'}-${DATA.code}-${kind}.png`;
   a.href = canvas.toDataURL('image/png');
   a.click();
-  toast('已下载，去发朋友圈吧', 'ok');
+  toast(JS.downloaded || tr('js.card.downloaded'), 'ok');
 });
 
 document.getElementById('btn-copy-text').addEventListener('click', async () => {
   const ok = await copy(shareText());
-  toast(ok ? '文案已复制' : '复制失败，请手动选择', ok ? 'ok' : 'error');
+  toast(ok ? tr('js.toast.copied') : tr('js.toast.copyFail'), ok ? 'ok' : 'error');
 });
 
 const publishBtn = document.getElementById('btn-publish');
 publishBtn.addEventListener('click', async () => {
+  const original = publishBtn.textContent;
   publishBtn.disabled = true;
-  publishBtn.textContent = '正在上传…';
+  publishBtn.textContent = JS.uploading || tr('js.card.uploading');
   try {
     const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
     const r = await api(`/api/treaties/${DATA.code}/card`, { method: 'POST', body: { kind, dataUrl } });
@@ -619,14 +695,14 @@ publishBtn.addEventListener('click', async () => {
     document.getElementById('share-copy').value = shareText();
     box.hidden = false;
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    toast('分享链接已生成', 'ok');
+    toast(JS.uploaded || tr('js.card.uploaded'), 'ok');
   } catch (e) {
-    toast(e.message || '上传失败', 'error');
+    toast(e.message || JS.upload || tr('js.err.upload'), 'error');
   } finally {
     publishBtn.disabled = false;
-    publishBtn.textContent = '上传为分享图';
+    publishBtn.textContent = original;
   }
 });
 
 render();
-document.fonts?.ready?.then(render);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);

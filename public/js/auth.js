@@ -1,5 +1,5 @@
 // 登录 / 注册
-import { api, toast } from './core.js';
+import { api, toast, tr } from './core.js';
 
 const isReg = !!document.getElementById('f-nickname');
 const $ = (id) => document.getElementById(id);
@@ -14,8 +14,8 @@ document.querySelectorAll('.av').forEach((b) => {
 });
 
 const nickState = $('nick-state');
-let nickTimer = null;
 const nickInput = $('f-nickname');
+let nickTimer = null;
 if (nickInput) {
   nickInput.addEventListener('input', () => {
     clearTimeout(nickTimer);
@@ -25,12 +25,12 @@ if (nickInput) {
       nickState.className = 'fieldnote';
       return;
     }
-    nickState.textContent = '查询中…';
+    nickState.textContent = tr('auth.nickChecking');
     nickState.className = 'fieldnote';
     nickTimer = setTimeout(async () => {
       try {
         const r = await api(`/api/check/nickname?value=${encodeURIComponent(v)}`);
-        nickState.textContent = r.reason;
+        nickState.textContent = r.available ? '✓' : tr(r.code);
         nickState.className = 'fieldnote ' + (r.available ? 'good' : 'bad');
       } catch {
         nickState.textContent = '';
@@ -55,7 +55,7 @@ submit.addEventListener('click', async () => {
       body.motto = $('f-motto').value.trim();
     }
     await api(isReg ? '/api/register' : '/api/login', { method: 'POST', body });
-    toast(isReg ? '档案已建立，欢迎成为缔约方' : '印鉴核对通过', 'ok');
+    toast(tr(isReg ? 'js.toast.registered' : 'js.toast.loginOk'), 'ok');
     const next = new URLSearchParams(location.search).get('next') || '/app';
     setTimeout(() => (location.href = next), 500);
   } catch (e) {

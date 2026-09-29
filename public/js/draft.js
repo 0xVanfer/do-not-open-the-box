@@ -1,36 +1,43 @@
 // 起草条约：实时预览 + 提交
-import { api, toast } from './core.js';
+import { api, toast, tr, LANG } from './core.js';
 
 const $ = (id) => document.getElementById(id);
-const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
+const lines = (s) =>
+  s
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean);
 
-const fmtDate = () => {
-  const d = new Date(Date.now() + 8 * 3600 * 1000);
-  const n = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-  const cy = String(d.getUTCFullYear()).split('').map((c) => n[+c]).join('');
-  const m = d.getUTCMonth() + 1;
-  const dd = d.getUTCDate();
-  const cn = (x) => (x <= 10 ? (x === 10 ? '十' : n[x]) : x < 20 ? '十' + n[x - 10] : n[Math.floor(x / 10)] + '十' + (x % 10 ? n[x % 10] : ''));
-  return `${cy}年${cn(m)}月${cn(dd)}日`;
-};
+function today() {
+  const locale = LANG === 'en' ? 'en-US' : LANG === 'zh-TW' ? 'zh-TW' : 'zh-CN';
+  try {
+    return new Date().toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+const form = $('draft-form');
+const coreCount = Number(form.dataset.core || 7);
 
 function refresh() {
-  const title = $('d-title').value.trim() || '关于互不扩散对方个人信息之条约';
-  const coreCount = 7;
+  const title = $('d-title').value.trim() || tr('new.previewDefaultTitle');
   const optCount = document.querySelectorAll('.opt-clause:checked').length;
   const extraCount = lines($('d-extra-clauses').value).length;
   const penCount = document.querySelectorAll('.opt-penalty:checked').length;
   const extraPen = lines($('d-extra-penalties').value).length;
 
   $('p-title').textContent = title;
-  $('p-meta').textContent = `共 ${coreCount + optCount + extraCount} 条约束 · ${penCount + extraPen} 项惩罚措施`;
+  $('p-meta').textContent = `${tr('tc.clauses', { n: coreCount + optCount + extraCount })} · ${tr('tc.penalties', {
+    n: penCount + extraPen,
+  })}`;
   $('p-list').innerHTML = [
-    ['密级', $('d-secrecy').selectedOptions[0].textContent.split(' · ')[0]],
-    ['期限', $('d-duration').selectedOptions[0].textContent],
-    ['缔约方', $('d-capacity').selectedOptions[0].textContent],
-    ['生效日', fmtDate()],
-    ['条款', `${coreCount + optCount + extraCount} 条`],
-    ['罚则', `${penCount + extraPen} 项`],
+    [tr('new.pf.secrecy'), $('d-secrecy').selectedOptions[0].textContent.split(' · ')[0]],
+    [tr('new.pf.duration'), $('d-duration').selectedOptions[0].textContent],
+    [tr('new.pf.capacity'), $('d-capacity').selectedOptions[0].textContent],
+    [tr('new.pf.sealed'), today()],
+    [tr('new.pf.clauses'), String(coreCount + optCount + extraCount)],
+    [tr('new.pf.penalties'), String(penCount + extraPen)],
   ]
     .map(([k, v]) => `<li><span>${k}</span><b>${v}</b></li>`)
     .join('');
@@ -42,7 +49,7 @@ document.querySelectorAll('input, select, textarea').forEach((el) => {
 });
 refresh();
 
-$('draft-form').addEventListener('submit', async (e) => {
+form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const errBox = $('draft-err');
   const btn = $('draft-submit');
@@ -75,7 +82,7 @@ $('draft-form').addEventListener('submit', async (e) => {
         pledge: $('d-pledge').value.trim(),
       },
     });
-    toast('草案已生成，接下来请你亲自用印', 'ok');
+    toast(tr('js.toast.draftCreated'), 'ok');
     setTimeout(() => (location.href = `/t/${r.code}/sign`), 600);
   } catch (err) {
     errBox.textContent = err.message;
