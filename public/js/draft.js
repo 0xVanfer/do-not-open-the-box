@@ -1,4 +1,4 @@
-// 起草条约：席位 2/n、条款按双人/多人过滤、实时预览与提交
+// 起草条约：人数上限（双人 / 多人，多人可选是否固定人数）、条款按双人/多人过滤、实时预览与提交
 import { api, toast, tr, LANG } from './core.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,14 +14,23 @@ const ADD_LABEL = form.dataset.addLabel || '';
 const PEN_LABEL = form.dataset.penLabel || '';
 
 let capMode = 'pair'; // 'pair' | 'multi'
+let capFixed = false; // 多人模式下是否设置固定人数上限
 
-/* ------------------------------ 席位 ------------------------------ */
+/* ------------------------------ 人数 ------------------------------ */
 
+/** 与服务端一致的人数口径：2=双人；3–99=多人且设了固定人数；0=多人且没设固定人数 */
 function capacity() {
   if (capMode === 'pair') return 2;
+  if (!capFixed) return 0;
   const raw = Math.floor(Number($('d-capacity-n').value));
-  const n = Number.isFinite(raw) ? raw : 2;
-  return Math.min(99, Math.max(2, n));
+  const n = Number.isFinite(raw) ? raw : 5;
+  return Math.min(99, Math.max(3, n));
+}
+
+/** 实际生效的人数上限（没设固定人数时就是 99 硬上限） */
+function memberCap() {
+  const c = capacity();
+  return c > 0 ? c : 99;
 }
 
 function isPairNow() {
@@ -55,7 +64,11 @@ function applyScope() {
     el.classList.toggle('scope-hidden', !scopeVisible(el.dataset.scope, pair));
   });
 
-  $('cap-note').textContent = pair ? tr('new.cap.note.pair') : tr('new.cap.note.multi', { n: capacity() });
+  $('cap-note').textContent = pair
+    ? tr('new.cap.note.pair')
+    : capFixed
+      ? tr('new.cap.note.fixed', { n: capacity() })
+      : tr('new.cap.note.multi');
 }
 
 function renumber(sel, label, pair) {
@@ -104,7 +117,7 @@ function refresh() {
   $('p-list').innerHTML = [
     [tr('new.pf.secrecy'), $('d-secrecy').selectedOptions[0].textContent.split(' · ')[0]],
     [tr('new.pf.duration'), $('d-duration').selectedOptions[0].textContent],
-    [tr('new.pf.capacity'), tr(isPairNow() ? 'new.cap.pair' : 'new.cap.multi')],
+    [tr('new.pf.capacity'), tr('tp.capacityN', { n: memberCap() })],
     [tr('new.pf.sealed'), today()],
     [tr('new.pf.clauses'), String(coreCount + optCount + extraCount)],
     [tr('new.pf.penalties'), String(penCount + extraPen)],
@@ -115,31 +128,37 @@ function refresh() {
 
 /* ------------------------------ 交互绑定 ------------------------------ */
 
+function syncCap() {
+  const multi = capMode === 'multi';
+  $('cap-n').hidden = !multi;
+  $('cap-num').hidden = !multi || !capFixed;
+  $('d-capacity').value = String(capacity());
+  applyScope();
+  refresh();
+}
+
 document.querySelectorAll('#cap-segs .seg').forEach((b) => {
   b.addEventListener('click', () => {
     document.querySelectorAll('#cap-segs .seg').forEach((x) => x.classList.remove('on'));
     b.classList.add('on');
     capMode = b.dataset.mode;
-    $('cap-n').hidden = capMode !== 'multi';
-    $('d-capacity').value = String(capacity());
-    applyScope();
-    refresh();
+    syncCap();
   });
 });
 
-$('d-capacity-n').addEventListener('input', () => {
-  $('d-capacity').value = String(capacity());
-  applyScope();
-  refresh();
+$('d-cap-fixed').addEventListener('change', () => {
+  capFixed = $('d-cap-fixed').checked;
+  syncCap();
 });
+
+$('d-capacity-n').addEventListener('input', syncCap);
 
 document.querySelectorAll('input, select, textarea').forEach((el) => {
   el.addEventListener('input', refresh);
   el.addEventListener('change', refresh);
 });
 
-applyScope();
-refresh();
+syncCap();
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();

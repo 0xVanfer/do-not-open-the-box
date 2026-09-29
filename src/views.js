@@ -217,6 +217,8 @@ function treatyCard(t, lang, ctx = {}) {
   const T = makeT(lang);
   const names = partyNames(t).slice(0, 6);
   const n = t.signedCount ?? t.signed_count ?? 0;
+  // 有的调用点传的是未装饰的原始行，这里兼容一下
+  const fixCap = t.fixedCap !== undefined ? t.fixedCap : Number(t.capacity) > 0 ? Number(t.capacity) : 0;
   return raw(`
 <a class="tcard" href="/t/${esc(t.code)}">
   <div class="tcard-top">
@@ -226,7 +228,7 @@ function treatyCard(t, lang, ctx = {}) {
   </div>
   <h3>${esc(t.title)}</h3>
   <div class="tcard-meta">
-    <span>${esc(T('tc.parties', { n, cap: t.capacity ? ' / ' + t.capacity : '' }))}</span>
+    <span>${esc(T('tc.parties', { n, cap: fixCap ? ' / ' + fixCap : '' }))}</span>
     <span class="dot"></span>
     <span>${esc(T('tc.clauses', { n: clauseCount(t) }))}</span>
     <span class="dot"></span>
@@ -462,17 +464,23 @@ export function newPage({ user, lang }) {
         </label>
       </div>
       <div class="row2">
-        <label class="field"><span>${T('new.capacity')}</span>
+        <div class="field"><span>${T('new.capacity')}</span>
           <div class="segs" id="cap-segs" role="group" aria-label="${T('new.capacity')}">
             <button type="button" class="seg on" data-mode="pair">${T('new.cap.pair')}</button>
             <button type="button" class="seg" data-mode="multi">${T('new.cap.multi')}</button>
           </div>
           <div class="cap-n" id="cap-n" hidden>
-            <input id="d-capacity-n" type="number" min="2" max="99" step="1" value="4" inputmode="numeric" aria-label="${T('new.cap.n')}">
-            <span class="hint">${T('new.cap.range')}</span>
+            <label class="inline-check">
+              <input type="checkbox" id="d-cap-fixed">
+              <span>${T('new.cap.fixed')}</span>
+            </label>
+            <span class="cap-num" id="cap-num" hidden>
+              <input id="d-capacity-n" type="number" min="3" max="99" step="1" value="5" inputmode="numeric" aria-label="${T('new.cap.n')}">
+              <span class="hint">${T('new.cap.range')}</span>
+            </span>
           </div>
           <input type="hidden" id="d-capacity" value="2">
-        </label>
+        </div>
         <label class="field"><span>${T('new.visibility')}</span>
           <select id="d-visibility">
             <option value="public">${T('new.vis.public')}</option>
@@ -598,7 +606,8 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
   const canSign = isMember && my.status === 'joined' && t.status !== 'ended';
 
   const sealedNow = !['draft', 'recruiting'].includes(t.status);
-  const roomForMore = t.seatsLeft > 0;
+  // 只要还没到人数上限就还能申请（atCap 已把排队中的申请算进去）
+  const roomForMore = !t.atCap;
   const joinBlockedBySettings = sealedNow && (!t.settings.openJoin || t.pair);
   const canJoin =
     !!user && !isMember && !isPending && t.status !== 'ended' && roomForMore && !joinBlockedBySettings;
@@ -611,10 +620,6 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
     if (sealedNow && !t.settings.openJoin) return T('tp.join.closed');
     return '';
   })();
-
-  const slots = [];
-  const total = Math.max(t.capacity || t.parties.length, t.parties.length, 2);
-  for (let i = 0; i < total; i++) slots.push(t.parties[i] || null);
 
   const sec = K.secrecyMap(lang)[t.secrecy] || K.secrecyMap(lang).internal;
   const dur = K.durationMap(lang)[t.duration] || K.durationMap(lang).forever;
@@ -637,7 +642,7 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
     <p class="muted">${T('tp.meta', {
       secrecy: sec.label,
       duration: dur.label,
-      capacity: T('tp.capacityN', { n: t.capacity }),
+      capacity: T('tp.capacityN', { n: t.memberCap }),
       n: t.signedCount,
     })}</p>
     <div class="finger">
@@ -645,7 +650,11 @@ export function treatyPage({ treaty: t, events, user, myParty, extra, lang }) {
       <span class="dot"></span><span>${T('tp.views', { n: t.views })}</span>
       ${
         !t.pair && roomForMore
-          ? raw(`<span class="dot"></span><span class="chip tone-info">${esc(T('card.label.inviteBig2', { n: t.seatsLeft }))}</span>`)
+          ? raw(
+              `<span class="dot"></span><span class="chip tone-info">${esc(
+                t.openSlots === null ? T('tp.cap.open') : T('card.label.inviteBig2', { n: t.openSlots }),
+              )}</span>`,
+            )
           : ''
       }
     </div>
@@ -670,28 +679,21 @@ ${
 }
 
 <section class="card">
-  <h3 class="sect-h">${T('tp.seats')}</h3>
-  <div class="seats">
-    ${slots.map((p) =>
-      raw(
-        p
-          ? `<div class="seat ${p.status}">
-              <span class="s-av">${esc(p.avatar)}</span>
-              <b>${esc(t.secrecy === 'top' && p.status !== 'signed' ? T('ev.anonymous') : '@' + p.nickname)}</b>
-              <span class="s-role">${esc(p.role === 'creator' ? T('tp.role.creator') : T('tp.role.party'))}</span>
-              <span class="s-state">${
-                p.status === 'signed'
-                  ? esc(T('tp.state.signed', { date: bjDate(p.signed_at) }))
-                  : esc(T('tp.state.unsigned'))
-              }</span>
-            </div>`
-          : `<div class="seat empty"><span class="s-av ghost">＋</span><b>${esc(T('tp.seatEmpty'))}</b><span class="s-state">${esc(
-              T('tp.seatWaiting'),
-            )}</span></div>`,
-      ),
+  <h3 class="sect-h">${T('tp.parties')}</h3>
+  <p class="muted tiny">${T('tp.count', { n: t.partyCount, cap: t.memberCap })}</p>
+  <div class="party-grid">
+    ${t.parties.map((p) =>
+      raw(`<div class="party ${p.status}">
+        <span class="s-av">${esc(p.avatar)}</span>
+        <b>${esc(t.secrecy === 'top' && p.status !== 'signed' ? T('ev.anonymous') : '@' + p.nickname)}</b>
+        <span class="s-role">${esc(p.role === 'creator' ? T('tp.role.creator') : T('tp.role.party'))}</span>
+        <span class="s-state">${
+          p.status === 'signed' ? esc(T('tp.state.signed', { date: bjDate(p.signed_at) })) : esc(T('tp.state.unsigned'))
+        }</span>
+      </div>`),
     )}
     ${(t.pending || []).map(
-      (p) => raw(`<div class="seat pending">
+      (p) => raw(`<div class="party pending">
         <span class="s-av">${esc(p.avatar)}</span>
         <b>@${esc(p.nickname)}</b>
         <span class="s-role">${esc(T('tp.role.party'))}</span>
@@ -1116,6 +1118,7 @@ const CARD_LABEL_KEYS = [
   'card.label.inviteDate',
   'card.label.inviteBig',
   'card.label.inviteBig2',
+  'card.label.inviteBig3',
   'card.label.sealedDate',
   'card.label.partiesCount',
   'card.label.statClauses',
@@ -1129,12 +1132,12 @@ const CARD_LABEL_KEYS = [
   'card.label.bounty',
   'card.label.filedAt',
   'card.label.scanWanted',
-  'card.label.emptySeat',
   'card.wanted.crime.default',
   'card.wanted.bounty.default',
   'new.previewWaiting',
   'share.caption.sealed',
   'share.caption.open',
+  'share.caption.openAny',
   'share.caption.alive',
   'share.caption.wanted',
 ];
@@ -1153,7 +1156,8 @@ const CARD_JS_KEYS = [
 export function cardPage({ treaty: t, user, lang }) {
   const T = makeT(lang);
   const kinds = ['treaty', 'alive', 'invite', 'wanted'];
-  const openSeats = t.capacity ? Math.max(0, t.capacity - t.signedCount) : 0;
+  // openSlots 为 null 表示没设固定人数（卡片上就不显示「还差 N 位」）
+  const openSlots = t.fixedCap ? Math.max(0, t.fixedCap - t.partyCount) : null;
   const labels = {};
   for (const k of CARD_LABEL_KEYS) labels[k] = T(k);
 
@@ -1168,9 +1172,11 @@ export function cardPage({ treaty: t, user, lang }) {
     sealedAt: t.sealed_at || t.created_at,
     daysAlive: daysBetween(t.sealed_at || t.created_at, Date.now()),
     status: t.status,
-    capacity: t.capacity,
+    capacity: t.memberCap,
+    fixedCap: t.fixedCap,
     signedCount: t.signedCount,
-    openSeats,
+    partyCount: t.partyCount,
+    openSlots,
     fingerprint: t.fp || '',
     labels,
     js: Object.fromEntries(CARD_JS_KEYS.map((k) => [k.slice(3), T(k)])),
@@ -1206,7 +1212,7 @@ export function cardPage({ treaty: t, user, lang }) {
         <li><span>${T('card.kv.parties')}</span><b>${t.parties.map((p) => '@' + p.nickname).join(' × ')}</b></li>
         <li><span>${T('card.kv.clauses')}</span><b>${clauseCount(t)}</b></li>
         <li><span>${T('card.kv.penalties')}</span><b>${t.penalties.length}</b></li>
-        <li><span>${T('card.kv.seats')}</span><b>${t.signedCount}${t.capacity ? ' / ' + t.capacity : ''}</b></li>
+        <li><span>${T('card.kv.signatures')}</span><b>${t.signedCount}${t.fixedCap ? ' / ' + t.fixedCap : ''}</b></li>
         <li><span>${T('card.kv.days')}</span><b>${daysBetween(t.sealed_at, Date.now())}</b></li>
       </ul>
     </div>

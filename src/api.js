@@ -27,6 +27,8 @@ import {
   optionalFor,
   penaltiesFor,
   isPair,
+  hasFixedCap,
+  memberCapOf,
 } from './clauses.js';
 import { readSettings, mergeSettings } from './settings.js';
 
@@ -45,8 +47,14 @@ function invalidCapacity() {
   throw e;
 }
 
-/** 席位数：2 表示双人条约，3–99 表示多人条约 */
+/**
+ * 人数口径：
+ *   2      —— 双人条约（创建时固定 2 人）
+ *   3–99   —— 多人条约，创建时设置了固定人数上限
+ *   0      —— 多人条约，创建时没有设置固定人数，只受 MEMBER_HARD_CAP 约束
+ */
 function clampCapacity(v) {
+  if (v === 0 || v === '0') return 0;
   const n = Math.floor(Number(v));
   if (!Number.isFinite(n) || n < CAPACITY_MIN || n > CAPACITY_MAX) invalidCapacity();
   return n;
@@ -231,6 +239,9 @@ api.post('/treaties', async (c) => {
 api.get('/treaties/:code', async (c) => {
   const t = await loadTreaty(c, c.req.param('code'));
   const parties = await listParties(c.env.DB, t.id);
+  const active = parties.filter((p) => p.status !== 'exited' && p.status !== 'pending');
+  const pending = parties.filter((p) => p.status === 'pending');
+  const memberCap = memberCapOf(t.capacity);
   return c.json({
     treaty: {
       ...t,
@@ -238,6 +249,12 @@ api.get('/treaties/:code', async (c) => {
       optional: safeJson(t.optional, []),
       extra_clauses: safeJson(t.extra_clauses, []),
       penalties: safeJson(t.penalties, []),
+      // 人数口径：fixedCap 为 0 表示创建时没设固定人数，memberCap 是实际生效的上限
+      fixedCap: hasFixedCap(t.capacity) ? Number(t.capacity) : 0,
+      memberCap,
+      partyCount: active.length,
+      pendingCount: pending.length,
+      atCap: active.length + pending.length >= memberCap,
     },
     settings: readSettings(t.settings, t.capacity),
     pair: isPair(t.capacity),
@@ -264,9 +281,12 @@ api.post('/treaties/:code/join', async (c) => {
   const existing = await getParty(c.env.DB, t.id, u.id);
   if (existing && existing.status !== 'exited') bad(c, 'api.already_member');
 
-  const members = (await listParties(c.env.DB, t.id)).filter((p) => p.status !== 'exited' && p.status !== 'pending');
-  if (members.length >= t.capacity) bad(c, pair ? 'api.pair_full' : 'api.seats_full');
-  // 双人条约：席位固定，封存后不再接受任何人
+  const all = await listParties(c.env.DB, t.id);
+  const members = all.filter((p) => p.status !== 'exited' && p.status !== 'pending');
+  const pendingCount = all.filter((p) => p.status === 'pending').length;
+  // 只要还没到人数上限就能申请；排队中的申请也占住名额
+  if (members.length + pendingCount >= memberCapOf(t.capacity)) bad(c, pair ? 'api.pair_full' : 'api.cap_full');
+  // 双人条约：人数创建时即固定，封存后不再接受任何人
   if (pair && sealed) bad(c, 'api.pair_full');
   // 多人条约：封存后是否继续接纳新成员，由该条约自己的设置决定
   if (!pair && sealed && !settings.openJoin) bad(c, 'api.join_not_open');
@@ -310,6 +330,14 @@ api.post('/treaties/:code/vote', async (c) => {
   if (!me || me.status !== 'signed') bad(c, 'api.only_member_vote', 403);
   const applicant = await getParty(c.env.DB, t.id, applicantId);
   if (!applicant || applicant.status !== 'pending') bad(c, 'api.no_pending');
+
+  // 同一申请可能同时被多人表决，通过前再确认一次人数上限
+  if (approve) {
+    const others = (await listParties(c.env.DB, t.id)).filter(
+      (p) => p.status !== 'exited' && p.status !== 'pending' && p.id !== applicant.id,
+    );
+    if (others.length >= memberCapOf(t.capacity)) bad(c, isPair(t.capacity) ? 'api.pair_full' : 'api.cap_full');
+  }
 
   await c.env.DB.prepare(
     'INSERT OR REPLACE INTO join_votes (treaty_id, user_id, voter_id, approve, created_at) VALUES (?, ?, ?, ?, ?)',

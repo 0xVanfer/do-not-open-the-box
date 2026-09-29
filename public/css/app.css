@@ -1396,12 +1396,12 @@ input[type='checkbox'] {
   box-shadow: inset 0 0 0 5px rgba(47, 98, 147, 0.12);
 }
 
-.seats {
+.party-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
   gap: 12px;
 }
-.seat {
+.party {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 14px 16px;
@@ -1412,29 +1412,20 @@ input[type='checkbox'] {
   background: var(--stage);
   min-width: 0;
 }
-.seat.signed {
+.party.signed {
   border-color: rgba(28, 122, 90, 0.4);
   background: rgba(28, 122, 90, 0.06);
 }
-.seat.pending {
+.party.pending {
   border-style: dashed;
 }
-.seat.exited {
+.party.exited {
   opacity: 0.5;
-}
-.seat.empty {
-  border-style: dashed;
-  border-color: rgba(150, 115, 30, 0.3);
 }
 .s-av {
   font-size: 23px;
 }
-.seat .ghost {
-  font-size: 23px;
-  font-style: normal;
-  opacity: 0.5;
-}
-.seat b {
+.party b {
   font-family: var(--serif);
   font-size: 16px;
   color: var(--gold-2);
@@ -1891,16 +1882,38 @@ input[type='checkbox'] {
 }
 .cap-n {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 8px 12px;
+  margin-top: 10px;
 }
 /* 作者样式里的 display 会盖过 hidden 属性，这里显式让位 */
-.cap-n[hidden] {
+.cap-n[hidden],
+.cap-num[hidden] {
   display: none;
 }
-.cap-n input {
-  width: 96px;
+.cap-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cap-n input[type='number'] {
+  width: 92px;
+}
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  min-width: 0;
+}
+.inline-check input {
+  margin: 0;
+  accent-color: var(--gold);
+  flex: none;
 }
 .cap-note {
   margin: 6px 0 14px;

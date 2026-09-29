@@ -1,7 +1,7 @@
 // 数据访问层
 import { treatyCode } from './util.js';
 import { readSettings } from './settings.js';
-import { isPair } from './clauses.js';
+import { isPair, hasFixedCap, memberCapOf } from './clauses.js';
 
 export function safeJson(str, fallback) {
   if (str === null || str === undefined) return fallback;
@@ -85,8 +85,15 @@ export async function decorate(db, t, viewerId) {
   t2.pending = pending;
   t2.exited = parties.filter((p) => p.status === 'exited');
   t2.signedCount = signed.length;
-  t2.seatsLeft = Math.max(0, (t.capacity || 0) - active.length);
-  t2.full = t2.capacity > 0 && active.length >= t2.capacity;
+  // 人数口径：fixedCap === 0 表示创建时没设固定人数，只受 MEMBER_HARD_CAP 约束
+  t2.fixedCap = hasFixedCap(t.capacity) ? Number(t.capacity) : 0;
+  t2.memberCap = memberCapOf(t.capacity);
+  t2.partyCount = active.length;
+  t2.pendingCount = pending.length;
+  // 排队中的申请人也占住名额，避免逐一表决通过后越界
+  t2.atCap = t2.partyCount + t2.pendingCount >= t2.memberCap;
+  // openSlots 为 null 表示没设固定人数（还剩多少人不设上限，只受硬上限约束）
+  t2.openSlots = t2.fixedCap ? Math.max(0, t2.fixedCap - t2.partyCount) : null;
   t2.voters = signed.map((p) => ({ user_id: p.user_id, nickname: p.nickname }));
   t2.voteMap = {};
   t2.myVotes = [];

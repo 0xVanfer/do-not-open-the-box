@@ -729,8 +729,28 @@ export function scopeOf(id) {
   return CORE_SCOPE[id] || OPTIONAL_SCOPE[id] || PENALTY_SCOPE[id] || 'both';
 }
 
+/** 无论是否设置固定人数，任何条约的人数硬上限 */
+export const MEMBER_HARD_CAP = 99;
+
+/**
+ * treaties.capacity 的含义：
+ *   2      —— 双人条约（等价于「创建时固定了 2 个人」）
+ *   3..99  —— 多人条约，创建时设置了固定人数上限
+ *   0      —— 多人条约，创建时没有设置固定人数，只受 MEMBER_HARD_CAP 约束
+ */
 export function isPair(capacity) {
   return Number(capacity) === 2;
+}
+
+/** 创建时是否设置了固定人数 */
+export function hasFixedCap(capacity) {
+  return Number(capacity) > 0;
+}
+
+/** 该条约实际生效的人数上限 */
+export function memberCapOf(capacity) {
+  const n = Number(capacity);
+  return n > 0 ? Math.min(n, MEMBER_HARD_CAP) : MEMBER_HARD_CAP;
 }
 
 function fitScope(list, capacity) {
@@ -741,17 +761,17 @@ function fitScope(list, capacity) {
   });
 }
 
-/** 该席位数下应当写入的核心条款 id */
+/** 该人数口径下应当写入的核心条款 id */
 export function coreIdsFor(capacity) {
   return isPair(capacity) ? CORE_IDS.slice() : CORE_IDS_MULTI.slice();
 }
 
-/** 该席位数下可选的可选条款 */
+/** 该人数口径下可选的可选条款 */
 export function optionalFor(locale, capacity) {
   return fitScope(getContent(locale).optional, capacity);
 }
 
-/** 该席位数下可选的罚则 */
+/** 该人数口径下可选的罚则 */
 export function penaltiesFor(locale, capacity) {
   return fitScope(getContent(locale).penalties, capacity);
 }

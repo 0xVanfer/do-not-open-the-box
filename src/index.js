@@ -77,8 +77,10 @@ function shareCaption(lang, t, url) {
   const T = makeT(lang);
   const names = t.parties.map((p) => '@' + p.nickname).join(' × ');
   if (['draft', 'recruiting'].includes(t.status)) {
-    const need = t.capacity ? Math.max(0, t.capacity - t.signedCount) : 0;
-    return T('share.caption.open', { title: t.title, names, n: need, url });
+    const need = t.fixedCap ? Math.max(0, t.fixedCap - t.partyCount) : null;
+    return need === null
+      ? T('share.caption.openAny', { title: t.title, names, url })
+      : T('share.caption.open', { title: t.title, names, n: need, url });
   }
   if (t.status === 'disputed') {
     const first = t.parties[0]?.nickname || '';

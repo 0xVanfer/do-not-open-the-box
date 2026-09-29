@@ -392,7 +392,12 @@ function drawCert() {
     ctx.font = `400 22px ${SANS}`;
     ctx.fillText(LABEL('card.label.inviteDate', { date: longDate(sealed) }), W / 2, 764);
     ctx.fillStyle = GOLD2;
-    const big = DATA.openSeats > 0 ? LABEL('card.label.inviteBig2', { n: DATA.openSeats }) : LABEL('card.label.inviteBig');
+    const big =
+      DATA.openSlots === null
+        ? LABEL('card.label.inviteBig3')
+        : DATA.openSlots > 0
+          ? LABEL('card.label.inviteBig2', { n: DATA.openSlots })
+          : LABEL('card.label.inviteBig');
     ctx.font = `700 ${fitFont(big, 40, 860, SERIF)}px ${SERIF}`;
     ctx.fillText(big, W / 2, 836);
     statsY = 950;
@@ -627,7 +632,9 @@ function shareText() {
   }
   const names = DATA.parties.map((p) => '@' + p.nickname).join(' × ');
   if (kind === 'invite') {
-    return T('share.caption.open', { title: DATA.title, names, n: DATA.openSeats, url: URL_FOR_QR });
+    return DATA.openSlots === null
+      ? T('share.caption.openAny', { title: DATA.title, names, url: URL_FOR_QR })
+      : T('share.caption.open', { title: DATA.title, names, n: DATA.openSlots, url: URL_FOR_QR });
   }
   if (kind === 'alive') {
     return T('share.caption.alive', { title: DATA.title, days: DATA.daysAlive, url: URL_FOR_QR });
