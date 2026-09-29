@@ -5,6 +5,23 @@
 
 > 它约束不了任何人，但能让你们俩都笑一下。
 
+## 预览
+
+**卡片工坊** — 四种版式，1080 × 1350，浏览器端 Canvas 直接绘制。下方四张即项目自带演示数据生成的原图。
+
+| 缔约纪念卡 | 存续打卡卡 |
+| --- | --- |
+| ![缔约纪念卡](docs/cards/treaty.jpg) | ![存续打卡卡](docs/cards/alive.jpg) |
+| **围观邀请卡** | **违约通缉令** |
+| ![围观邀请卡](docs/cards/invite.jpg) | ![违约通缉令](docs/cards/wanted.jpg) |
+
+**界面** — 条约大厅 / 起草条约 / 签署仪式 / 条约详情
+
+![条约大厅](docs/screenshots/home.png)
+![起草条约](docs/screenshots/draft.png)
+![签署仪式](docs/screenshots/sign.png)
+![条约详情](docs/screenshots/treaty.png)
+
 ---
 
 ## 功能一览
