@@ -9,13 +9,13 @@ directory = "./public"
 [[d1_databases]]
 binding = "DB"
 database_name = "bnpt"
-# 运行 `npx wrangler d1 create bnpt` 后把返回的 database_id 填到这里
-database_id = "00000000-0000-0000-0000-000000000000"
+# 由 `wrangler d1 create bnpt` 创建（region: APAC）
+database_id = "9549e6ed-c40a-4fb1-ae4b-9a21624b0d3b"
 
 [[kv_namespaces]]
 binding = "CARDS"
-# 运行 `npx wrangler kv namespace create CARDS` 后把返回的 id 填到这里
-id = "00000000000000000000000000000000"
+# 由 `wrangler kv namespace create CARDS` 创建
+id = "a7257bb1e442416590521d9c194b01be"
 
 [observability]
 enabled = true

@@ -9,6 +9,8 @@
 
 > 它约束不了任何人，但能让你们之间多一句可引用的话。
 
+线上地址：**https://bnpt.vanfer.workers.dev**
+
 ---
 
 ## 预览
@@ -94,15 +96,26 @@ npm run dev             # http://localhost:8787
 
 ## 二、部署到 Cloudflare
 
-### 1. 创建资源
+### 当前部署状态（已完成）
+
+| 项 | 值 |
+| --- | --- |
+| Worker | `bnpt` @ `https://bnpt.vanfer.workers.dev` |
+| 账号 | `vanfer`（Account ID `57461f4b5a2bbb0679e57e9453d50f59`） |
+| D1 | `bnpt` / `database_id = 9549e6ed-c40a-4fb1-ae4b-9a21624b0d3b`（APAC） |
+| KV | `CARDS` / `id = a7257bb1e442416590521d9c194b01be` |
+
+两个 ID 已经写进 `wrangler.toml`，仓库里再跑一次 `npm run deploy` 就是更新线上版本。
+
+### 从一个干净账号重新部署
 
 ```bash
-npx wrangler login                     # 或在 CI 里用 API Token
+npx wrangler login                     # 浏览器 OAuth；CI 里改用 CLOUDFLARE_API_TOKEN
 npx wrangler d1 create bnpt            # 记下返回的 database_id
 npx wrangler kv namespace create CARDS # 记下返回的 id
 ```
 
-### 2. 填入 `wrangler.toml`
+把两个 ID 填进 `wrangler.toml`：
 
 ```toml
 [[d1_databases]]
@@ -115,19 +128,30 @@ binding = "CARDS"
 id = "上一步拿到的 kv id"
 ```
 
-### 3. 建表并部署
+然后建表并部署：
 
 ```bash
 npm run db:init:remote   # 在远端 D1 执行 schema.sql
 npm run deploy
 ```
 
-部署完成后会得到一个 `https://bnpt.<你的子域>.workers.dev` 地址。
-
 > ⚠️ `npm run db:init:remote` 里的 `schema.sql` 开头是 `DROP TABLE IF EXISTS`。
-> 首次部署没问题，**之后不要重复执行**，否则会清空数据。
+> **只在一个全新的库上跑一次**，已经建过库的再执行会清空数据。
+> 已有数据的库请改用 `migrations/` 下的脚本升级。
 
-### 4. 自定义域名（可选）
+### 非交互环境
+
+`wrangler login` 需要浏览器且要能在本机 `localhost:8976` 接回调。没有图形界面时改用 API Token
+（Cloudflare Dashboard → My Profile → API Tokens → Edit Cloudflare Workers 模板，
+再补上 D1 与 Workers KV Storage 的 Edit 权限），然后：
+
+```bash
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=57461f4b5a2bbb0679e57e9453d50f59
+npx wrangler deploy
+```
+
+### 自定义域名（可选）
 
 Workers 控制台 → 你的 Worker → Settings → Domains & Routes → Add custom domain。
 
