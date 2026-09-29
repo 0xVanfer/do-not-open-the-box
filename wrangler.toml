@@ -1,0 +1,27 @@
+name = "bnpt"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# 静态资源（public/ 下的文件优先由边缘直接返回，其余请求交给 Worker）
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bnpt"
+# 运行 `npx wrangler d1 create bnpt` 后把返回的 database_id 填到这里
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[kv_namespaces]]
+binding = "CARDS"
+# 运行 `npx wrangler kv namespace create CARDS` 后把返回的 id 填到这里
+id = "00000000000000000000000000000000"
+
+[observability]
+enabled = true
+
+[vars]
+SITE_NAME = "盒不扩散条约"
+# PBKDF2 迭代次数。Cloudflare 免费版单次请求 CPU 上限约 10ms，
+# 25000 次大约消耗 5~8ms；升级到付费版可调到 100000 以上（改完重新 deploy 即可）。
+PBKDF2_ITERATIONS = "25000"
